@@ -504,13 +504,46 @@ async function fetchSwedishGameStats(game, swedishPlayers, swedishGoalies) {
     }
   }
 
-  // The boxscore has per-goalie stats (the landing endpoint does not)
+  // The boxscore has per-player stats for everyone who dressed (the landing endpoint does not)
   const boxscore = await fetchJson(`https://api-web.nhle.com/v1/gamecenter/${game.id}/boxscore`);
+  const skaters = [];
+  // Everyone in the game's lineup, so the Swedes who weren't in it can be listed
+  const dressed = new Set();
   for (const [side, teamAbbr] of [
     ["homeTeam", game.homeTeam?.abbrev],
     ["awayTeam", game.awayTeam?.abbrev],
   ]) {
-    for (const goalie of boxscore.playerByGameStats?.[side]?.goalies || []) {
+    const stats = boxscore.playerByGameStats?.[side] || {};
+    for (const skater of [...(stats.forwards || []), ...(stats.defense || [])]) {
+      dressed.add(String(skater.playerId));
+      const info = swedishPlayers.get(String(skater.playerId));
+      if (!info) continue;
+      skaters.push({
+        playerId: String(skater.playerId),
+        playerName: info.name,
+        // The team he played for in this game (his current team may differ after a trade)
+        teamAbbr,
+        sweaterNumber: skater.sweaterNumber || 0,
+        position: skater.position || "F",
+        goals: skater.goals || 0,
+        assists: skater.assists || 0,
+        points: skater.points || 0,
+        plusMinus: skater.plusMinus || 0,
+        penaltyMinutes: skater.pim || 0,
+        shots: skater.sog || 0,
+        powerPlayGoals: skater.powerPlayGoals || 0,
+        hits: skater.hits || 0,
+        blockedShots: skater.blockedShots || 0,
+        giveaways: skater.giveaways || 0,
+        takeaways: skater.takeaways || 0,
+        // 0 both when he took no faceoffs and when he lost them all; the page shows it for centers only
+        faceoffPct: skater.faceoffWinningPctg || 0,
+        timeOnIce: skater.toi || "0:00",
+        shifts: skater.shifts || 0,
+      });
+    }
+    for (const goalie of stats.goalies || []) {
+      dressed.add(String(goalie.playerId));
       const info = swedishGoalies.get(String(goalie.playerId));
       if (!info) continue;
       const saves = goalie.saves || 0;
@@ -524,11 +557,83 @@ async function fetchSwedishGameStats(game, swedishPlayers, swedishGoalies) {
         shotsAgainst,
         savePercentage: shotsAgainst > 0 ? saves / shotsAgainst : 0,
         result: goalie.decision === "W" ? "W" : goalie.decision === "L" ? "L" : "OT",
+        // W, L, O (overtime/shootout loss) or null for no decision; result above predates this
+        decision: goalie.decision || null,
+        goalsAgainst: goalie.goalsAgainst || 0,
+        timeOnIce: goalie.toi || "0:00",
+        starter: Boolean(goalie.starter),
+        sweaterNumber: goalie.sweaterNumber || 0,
       });
     }
   }
+  const shots = { home: boxscore.homeTeam?.sog ?? null, away: boxscore.awayTeam?.sog ?? null };
 
-  return { points, goalies, impact };
+  return { points, goalies, impact, skaters, shots, dressed };
+}
+
+// Team rosters from the NHL API, fetched once per run. They're the roster at sync time, which is
+// why a game's missing Swedes are only worked out once, soon after it ends.
+const rosterCache = new Map();
+function fetchRoster(teamAbbr) {
+  if (!rosterCache.has(teamAbbr)) {
+    rosterCache.set(
+      teamAbbr,
+      fetchJson(`https://api-web.nhle.com/v1/roster/${teamAbbr}/current`)
+        .then((roster) => [...(roster.forwards || []), ...(roster.defensemen || []), ...(roster.goalies || [])])
+        .catch((e) => {
+          console.error(`Failed to fetch roster for ${teamAbbr}:`, e.message);
+          return null;
+        }),
+    );
+  }
+  return rosterCache.get(teamAbbr);
+}
+
+// Swedes on either team who weren't in the game's lineup. "scratched" when the NHL lists them as
+// a scratch for the game, otherwise "out" (injured, ill, away from the team: the API has no reason).
+// swedes: Map of player ID -> { name, position, sweaterNumber } for this season's Swedish players.
+// Returns null if a roster couldn't be fetched, so the next sync tries again.
+async function fetchSwedishAbsences(game, dressed, swedes) {
+  const rightRail = await fetchJson(`https://api-web.nhle.com/v1/gamecenter/${game.id}/right-rail`);
+  const absent = [];
+  for (const [side, teamAbbr] of [
+    ["homeTeam", game.homeTeam?.abbrev],
+    ["awayTeam", game.awayTeam?.abbrev],
+  ]) {
+    const roster = await fetchRoster(teamAbbr);
+    if (!roster) return null;
+    const scratches = rightRail.gameInfo?.[side]?.scratches || [];
+    const scratchedIds = new Set(scratches.map((p) => String(p.id)));
+    const fullName = (p) => `${p.firstName?.default || ""} ${p.lastName?.default || ""}`.trim();
+    const seen = new Set();
+    const add = (id, details, reason) => {
+      if (dressed.has(id) || seen.has(id)) return;
+      seen.add(id);
+      absent.push({ playerId: id, teamAbbr, reason, ...details });
+    };
+
+    // Swedish by the stats API's nationality, or born in Sweden for players without a game this season
+    for (const p of roster) {
+      const id = String(p.id);
+      const known = swedes.get(id);
+      if (!known && p.birthCountry !== "SWE") continue;
+      add(
+        id,
+        {
+          playerName: known?.name || fullName(p),
+          position: p.positionCode || known?.position || "F",
+          sweaterNumber: p.sweaterNumber || known?.sweaterNumber || 0,
+        },
+        scratchedIds.has(id) ? "scratched" : "out",
+      );
+    }
+    // Scratched Swedes who have since left the roster
+    for (const p of scratches) {
+      const known = swedes.get(String(p.id));
+      if (known) add(String(p.id), { playerName: known.name, position: known.position, sweaterNumber: known.sweaterNumber }, "scratched");
+    }
+  }
+  return absent;
 }
 
 async function syncGames({ players, goalies }) {
@@ -541,6 +646,11 @@ async function syncGames({ players, goalies }) {
 
   const swedishPlayers = new Map(players.map((p) => [p.id, { name: p.name, teamAbbr: p.team_abbr }]));
   const swedishGoalies = new Map(goalies.map((g) => [g.id, { name: g.name, teamAbbr: g.team_abbr }]));
+  // Everyone, for the list of Swedes who weren't in a game's lineup
+  const swedes = new Map([
+    ...players.map((p) => [p.id, { name: p.name, position: p.position, sweaterNumber: p.jersey_number }]),
+    ...goalies.map((g) => [g.id, { name: g.name, position: "G", sweaterNumber: g.jersey_number }]),
+  ]);
 
   const existing = new Map((await readJson("games.json", [])).map((g) => [g.id, g]));
   console.log(`Loaded ${existing.size} existing games`);
@@ -571,14 +681,16 @@ async function syncGames({ players, goalies }) {
 
     let swedishPoints = previous?.swedish_points || [];
     let swedishGoaliePerformances = previous?.swedish_goalies || [];
+    let swedishSkaters = previous?.swedish_skaters || null;
+    let swedishAbsent = previous?.swedish_absent || null;
     let impact = previous?.impact || null;
+    let shots = { home: previous?.home_sog ?? null, away: previous?.away_sog ?? null };
     if (isFinal) {
       try {
-        ({ points: swedishPoints, goalies: swedishGoaliePerformances, impact } = await fetchSwedishGameStats(
-          game,
-          swedishPlayers,
-          swedishGoalies,
-        ));
+        const stats = await fetchSwedishGameStats(game, swedishPlayers, swedishGoalies);
+        ({ points: swedishPoints, goalies: swedishGoaliePerformances, skaters: swedishSkaters, impact, shots } = stats);
+        // Worked out once: rosters change after the game (trades, call-ups), the lineup doesn't
+        if (!swedishAbsent) swedishAbsent = await fetchSwedishAbsences(game, stats.dressed, swedes);
       } catch (e) {
         console.error(`Failed to fetch stats for game ${id}:`, e.message);
       }
@@ -636,6 +748,11 @@ async function syncGames({ players, goalies }) {
       status: isFinal ? "final" : game.gameState === "LIVE" || game.gameState === "CRIT" ? "live" : "scheduled",
       swedish_points: swedishPoints,
       swedish_goalies: swedishGoaliePerformances,
+      // Box score lines of every Swede who played, and the Swedes who weren't in the lineup (game page)
+      swedish_skaters: swedishSkaters,
+      swedish_absent: swedishAbsent,
+      home_sog: shots.home,
+      away_sog: shots.away,
       impact,
       highlight_video_id: highlightVideoId && /^[a-zA-Z0-9_-]{11}$/.test(highlightVideoId) ? highlightVideoId : null,
       highlight_checked_at: highlightCheckedAt,
@@ -646,18 +763,27 @@ async function syncGames({ players, goalies }) {
 
   const cutoff = now.getTime() - GAME_HISTORY_DAYS * 24 * 60 * 60 * 1000;
 
-  // One-time backfill: finished games older than this week's schedule, saved before impact was tracked
+  // One-time backfill: finished games older than this week's schedule, saved before impact or the
+  // game page's box score lines were tracked. Their missing Swedes come from today's rosters.
   for (const row of existing.values()) {
-    if (row.status !== "final" || row.impact || new Date(row.game_date).getTime() < cutoff) continue;
+    const complete = row.impact && row.swedish_skaters && row.swedish_absent;
+    if (row.status !== "final" || complete || new Date(row.game_date).getTime() < cutoff) continue;
     try {
       const game = { id: row.id, homeTeam: { abbrev: row.home_team_abbr }, awayTeam: { abbrev: row.away_team_abbr } };
       // Swedes saved on the game also count (e.g. preseason scorers not yet in this season's stats)
       const players = new Map(swedishPlayers);
       for (const point of row.swedish_points || []) players.set(point.playerId, { name: point.playerName });
-      row.impact = (await fetchSwedishGameStats(game, players, swedishGoalies)).impact;
+      const stats = await fetchSwedishGameStats(game, players, swedishGoalies);
+      row.impact = stats.impact;
+      row.swedish_skaters = stats.skaters;
+      row.swedish_goalies = stats.goalies;
+      row.home_sog = stats.shots.home;
+      row.away_sog = stats.shots.away;
+      row.swedish_absent ||= await fetchSwedishAbsences(game, stats.dressed, swedes);
     } catch (e) {
-      console.error(`Failed to backfill impact for game ${row.id}:`, e.message);
+      console.error(`Failed to backfill stats for game ${row.id}:`, e.message);
     }
+    await sleep(100); // stay under the NHL API rate limit
   }
 
   const games = [...existing.values()]
