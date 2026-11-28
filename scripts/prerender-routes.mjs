@@ -102,7 +102,25 @@ for (const [id, row] of latestRow) {
   });
 }
 
-const escapeAttr = (text) => text.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+// Game pages for the games in games.json (the last two weeks). They come and go, so they stay out of
+// the sitemap. Titles use the team names and Eastern-time date, like src/pages/GameDetail.tsx, never the score.
+const LOCALES = { en: "en-US", sv: "sv-SE" };
+const games = (await readJson(path.join(dataDir, "games.json"))).filter((game) => game.status !== "scheduled");
+for (const game of games) {
+  const vars = (lang) => ({
+    away: game.away_team,
+    home: game.home_team,
+    date: new Date(game.game_date).toLocaleDateString(LOCALES[lang], { dateStyle: "medium", timeZone: "America/New_York" }),
+  });
+  pages.push({
+    route: `game/${game.id}`,
+    title: (lang) => t(lang, "seo.game.title", vars(lang)),
+    description: (lang) => t(lang, "seo.game.description", vars(lang)),
+    priority: null,
+  });
+}
+
+const escapeAttr =(text) => text.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 const escapeText = (text) => text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
 function setTag(html, pattern, replacement) {
@@ -177,4 +195,4 @@ await writeFile(
   `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">\n${sitemapUrls.join("\n")}\n</urlset>\n`,
 );
 
-console.log(`Wrote ${pages.length} pages in ${LANGS.length} languages (${latestRow.size} players), sitemap with ${sitemapUrls.length} URLs`);
+console.log(`Wrote ${pages.length} pages in ${LANGS.length} languages (${latestRow.size} players, ${games.length} games), sitemap with ${sitemapUrls.length} URLs`);

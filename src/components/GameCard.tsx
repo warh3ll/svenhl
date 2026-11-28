@@ -19,14 +19,16 @@ const GameCard = ({
   game
 }: GameCardProps) => {
   const { spoilerMode, isGameRevealed, revealGame } = useSpoiler();
-  const { t, locale } = useI18n();
+  const { t, locale, path } = useI18n();
   
   // Show details if card is revealed (persisted) OR if global spoiler mode is off
   const showDetails = isGameRevealed(game.id) || !spoilerMode;
   const hasSwedishContribution = game.swedishPoints.length > 0 || game.swedishGoalies.length > 0;
   const gameDate = new Date(game.date);
   
-  return <Card className={`h-full overflow-hidden transition-all hover:shadow-lg ${hasSwedishContribution ? 'ring-2 ring-accent' : ''}`}>
+  // The whole card opens the game page: the link's ::after covers the card (z-[1]), and the video,
+  // the reveal button and player links sit above it (relative z-10) so they keep working
+  return <Card className={`relative h-full overflow-hidden transition-all hover:shadow-lg ${hasSwedishContribution ? 'ring-2 ring-accent' : ''}`}>
       <CardHeader className="pb-3">
         <div className="flex flex-col gap-2">
           <div className="flex items-center gap-2">
@@ -36,6 +38,13 @@ const GameCard = ({
             <span className="text-sm text-muted-foreground">
               {gameDate.toLocaleString(locale, { dateStyle: 'medium', timeStyle: 'short' })}
             </span>
+            <Link
+              to={path(`/game/${game.id}`)}
+              className="ml-auto flex text-muted-foreground outline-none after:absolute after:inset-0 after:z-[1] after:rounded-lg focus-visible:after:ring-2 focus-visible:after:ring-inset focus-visible:after:ring-ring"
+            >
+              <span className="sr-only">{t('gamePage.details', { away: game.awayTeamAbbr, home: game.homeTeamAbbr })}</span>
+              <MaterialIcon name="chevron_right" size="md" />
+            </Link>
           </div>
         </div>
       </CardHeader>
@@ -43,7 +52,7 @@ const GameCard = ({
       <CardContent className="space-y-4">
         {/* Embedded YouTube Highlight Video - Always visible regardless of spoiler mode */}
         {game.highlightVideoId && (
-          <div className="relative">
+          <div className="relative z-10">
             <div className="aspect-video rounded-lg overflow-hidden bg-muted">
               <LazyYouTubeEmbed
                 videoId={game.highlightVideoId}
@@ -93,6 +102,7 @@ const GameCard = ({
             </div>
             <Button
               size="sm"
+              className="relative z-10"
               onClick={() => revealGame(game.id)}
               aria-label={t('game.revealLabel', { away: game.awayTeamAbbr, home: game.homeTeamAbbr })}
             >
@@ -199,7 +209,7 @@ const PointItem = ({
       </div>
       <PlayerHeadshot playerId={point.playerId} playerName={point.playerName} teamAbbr={point.playerTeamAbbr} size="sm" />
       <div className="flex flex-col min-w-0">
-        <Link to={path(`/player/${point.playerId}`)} className="font-semibold text-foreground hover:text-primary transition-colors truncate">
+        <Link to={path(`/player/${point.playerId}`)} className="relative z-10 font-semibold text-foreground hover:text-primary transition-colors truncate">
           {point.playerName}
         </Link>
         <span className="text-xs text-muted-foreground whitespace-nowrap">
@@ -232,7 +242,7 @@ const GoalieItem = ({
         <Badge variant={isWin ? 'default' : 'secondary'} className="shrink-0">{t(`game.result.${goalie.result}`)}</Badge>
         <PlayerHeadshot playerId={goalie.goalieId} playerName={goalie.goalieName} teamAbbr={goalie.teamAbbr} size="sm" />
         <div className="flex flex-col min-w-0">
-          <Link to={path(`/player/${goalie.goalieId}`)} className="font-semibold text-foreground hover:text-primary transition-colors leading-tight">
+          <Link to={path(`/player/${goalie.goalieId}`)} className="relative z-10 font-semibold text-foreground hover:text-primary transition-colors leading-tight">
             {goalie.goalieName}
           </Link>
           <span className="text-xs text-muted-foreground whitespace-nowrap">

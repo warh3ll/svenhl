@@ -14,6 +14,7 @@ const Records = lazy(() => import("./pages/Records"));
 const Teams = lazy(() => import("./pages/Teams"));
 const TeamDetail = lazy(() => import("./pages/TeamDetail"));
 const PlayerProfile = lazy(() => import("./pages/PlayerProfile"));
+const GameDetail = lazy(() => import("./pages/GameDetail"));
 const NotFound = lazy(() => import("./pages/NotFound"));
 
 const queryClient = new QueryClient();
@@ -34,6 +35,7 @@ const App = () => (
               <Route path="/teams" element={<Teams />} />
               <Route path="/teams/:teamAbbr" element={<TeamDetail />} />
               <Route path="/player/:playerId" element={<PlayerProfile />} />
+              <Route path="/game/:gameId" element={<GameDetail />} />
               {/* Swedish pages: slugs come from src/i18n/routes.json */}
               <Route path="/sv" element={<Index />} />
               <Route path="/sv/statistik" element={<Statistics />} />
@@ -41,6 +43,7 @@ const App = () => (
               <Route path="/sv/lag" element={<Teams />} />
               <Route path="/sv/lag/:teamAbbr" element={<TeamDetail />} />
               <Route path="/sv/spelare/:playerId" element={<PlayerProfile />} />
+              <Route path="/sv/match/:gameId" element={<GameDetail />} />
               {/* ADD ALL CUSTOM ROUTES ABOVE THE CATCH-ALL "*" ROUTE */}
               <Route path="*" element={<NotFound />} />
             </Routes>

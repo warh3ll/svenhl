@@ -82,6 +82,48 @@ export interface GoaliePerformance {
   shotsAgainst: number;
   savePercentage: number;
   result: 'W' | 'L' | 'OT';
+  // From the box score; missing on games synced before the game page existed
+  decision?: 'W' | 'L' | 'O' | null;
+  goalsAgainst?: number;
+  timeOnIce?: string;
+  starter?: boolean;
+  sweaterNumber?: number;
+}
+
+// A Swedish skater's box score line in one game (game page)
+export interface SkaterGameStats {
+  playerId: string;
+  playerName: string;
+  // The team he played for in this game
+  teamAbbr: string;
+  sweaterNumber: number;
+  position: string;
+  goals: number;
+  assists: number;
+  points: number;
+  plusMinus: number;
+  penaltyMinutes: number;
+  shots: number;
+  powerPlayGoals: number;
+  hits: number;
+  blockedShots: number;
+  giveaways: number;
+  takeaways: number;
+  // 0-1; also 0 when he took no faceoffs
+  faceoffPct: number;
+  timeOnIce: string;
+  shifts: number;
+}
+
+// A Swede on one of the teams who wasn't in the game's lineup
+export interface AbsentPlayer {
+  playerId: string;
+  playerName: string;
+  teamAbbr: string;
+  position: string;
+  sweaterNumber: number;
+  // scratched: listed as a scratch by the NHL; out: not in the lineup for another reason (injury etc.)
+  reason: 'scratched' | 'out';
 }
 
 export interface Game {
@@ -98,6 +140,11 @@ export interface Game {
   swedishGoalies: GoaliePerformance[];
   // Goals and assists by Swedes vs. all points in the game (shootouts excluded); missing on older games
   impact?: { goals: number; assists: number; total: number };
+  // Game page details; missing (undefined) on games synced before they were tracked
+  swedishSkaters?: SkaterGameStats[];
+  swedishAbsent?: AbsentPlayer[];
+  homeShots?: number;
+  awayShots?: number;
   highlightVideoId?: string;
   period?: string;
   timeRemaining?: string;
