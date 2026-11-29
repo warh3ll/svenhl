@@ -26,6 +26,9 @@ const SeasonSeries = ({
 
   if (!series || series.length === 0) return null;
 
+  // Games played before this one aren't spoilers on this page, so only this game and later ones follow Hide Scores
+  const currentDate = series.find((g) => g.id === gameId)?.date;
+
   const known = new Set([...(played ?? []), ...(upcoming ?? [])].map((g) => g.id));
 
   return (
@@ -36,7 +39,12 @@ const SeasonSeries = ({
       <ol className="divide-y overflow-hidden rounded-lg border bg-card">
         {series.map((game) => (
           <li key={game.id}>
-            <SeriesRow game={game} current={game.id === gameId} linked={game.id !== gameId && known.has(game.id)} />
+            <SeriesRow
+              game={game}
+              current={game.id === gameId}
+              earlier={currentDate !== undefined && game.date < currentDate}
+              linked={game.id !== gameId && known.has(game.id)}
+            />
           </li>
         ))}
       </ol>
@@ -45,13 +53,23 @@ const SeasonSeries = ({
   );
 };
 
-const SeriesRow = ({ game, current, linked }: { game: ScheduleGame; current: boolean; linked: boolean }) => {
+const SeriesRow = ({
+  game,
+  current,
+  earlier,
+  linked,
+}: {
+  game: ScheduleGame;
+  current: boolean;
+  earlier: boolean;
+  linked: boolean;
+}) => {
   const { t, path, locale } = useI18n();
   const { spoilerMode, isGameRevealed } = useSpoiler();
 
   const date = new Date(game.date);
   const started = game.status !== 'scheduled';
-  const showScore = started && (!spoilerMode || isGameRevealed(game.id));
+  const showScore = started && (earlier || !spoilerMode || isGameRevealed(game.id));
   const off = game.scheduleState !== undefined;
 
   // Who won, so the winner's score can be bold; nothing for unplayed or hidden games
