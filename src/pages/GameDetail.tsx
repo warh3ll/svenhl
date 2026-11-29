@@ -8,6 +8,7 @@ import SEO from '@/components/SEO';
 import TeamLogo from '@/components/TeamLogo';
 import LazyYouTubeEmbed from '@/components/LazyYouTubeEmbed';
 import { AbsentTable, GoalieTable, SkaterTable } from '@/components/GameStatsTables';
+import SeasonSeries from '@/components/SeasonSeries';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -178,6 +179,7 @@ const GameView = ({ game }: { game: Game }) => {
           )}
 
           <GameStats game={game} showDetails={showDetails} />
+          <SeasonSeries gameId={game.id} season={seasonOf(game.id)} awayAbbr={game.awayTeamAbbr} homeAbbr={game.homeTeamAbbr} />
         </div>
       </main>
       <Footer />

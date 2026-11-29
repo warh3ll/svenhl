@@ -345,6 +345,11 @@
   "gamePage.col.decision": "Result",
   "gamePage.col.goalsAgainst": "GA",
   "gamePage.col.reason": "Reason",
+  "gamePage.series.heading": "This season's games",
+  "gamePage.series.thisGame": "This game",
+  "gamePage.series.postponed": "Postponed",
+  "gamePage.series.at": "@",
+  "gamePage.series.onlyGame": "This is the only game between the teams this season.",
 
   "notFound.text": "Oops! Page not found",
   "notFound.home": "Return to Home"

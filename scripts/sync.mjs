@@ -20,6 +20,7 @@ const youtubeApiKey = process.env.YOUTUBE_API_KEY;
 
 // Only regular season games (gameTypeId 2) count towards season stats, not playoffs
 const REGULAR_SEASON = 2;
+const PLAYOFFS = 3;
 
 // How many days of games to keep in games.json (home feed, weekly top players, player game logs)
 const GAME_HISTORY_DAYS = 14;
@@ -923,6 +924,74 @@ async function syncImpactRecords(season, swedishPlayers, { maxFetches = Infinity
   console.log(`Impact records: ${fetches} games fetched, ${missing} finished games still to check`);
 }
 
+// ---------- season schedule ----------
+
+// Every regular season and playoff game of the season, for the season series list on the game page.
+// One small file for the whole league: { updatedAt, games: [{ id, date, away, home, awayScore, homeScore, status, ot }] }.
+// Each team's schedule is one API call, so all 32 are refreshed once a day; in between, only the
+// teams with a game that has started but isn't marked final yet are fetched again.
+const SCHEDULE_REFRESH_MS = 24 * 60 * 60 * 1000;
+
+const scheduleStatus = (state) =>
+  state === "OFF" || state === "FINAL" ? "final" : state === "LIVE" || state === "CRIT" ? "live" : "scheduled";
+
+const compactScheduleGame = (game) => {
+  const status = scheduleStatus(game.gameState);
+  const lastPeriod = game.gameOutcome?.lastPeriodType || game.periodDescriptor?.periodType;
+  return {
+    id: String(game.id),
+    date: game.startTimeUTC,
+    away: game.awayTeam.abbrev,
+    home: game.homeTeam.abbrev,
+    awayScore: status === "scheduled" ? null : game.awayTeam.score ?? null,
+    homeScore: status === "scheduled" ? null : game.homeTeam.score ?? null,
+    status,
+    // Postponed or cancelled games keep their slot but say so
+    ...(game.gameScheduleState && game.gameScheduleState !== "OK" ? { scheduleState: game.gameScheduleState } : {}),
+    ...(status === "final" && (lastPeriod === "OT" || lastPeriod === "SO") ? { ot: lastPeriod } : {}),
+  };
+};
+
+async function syncSeasonSchedule(season) {
+  const file = `schedule-${season}.json`;
+  const stored = await readJson(file, null);
+  const now = Date.now();
+  const fullRefresh = !stored || now - new Date(stored.updatedAt).getTime() > SCHEDULE_REFRESH_MS;
+
+  let teams;
+  if (fullRefresh) {
+    const standings = await fetchJson("https://api-web.nhle.com/v1/standings/now");
+    teams = (standings.standings || []).map((row) => row.teamAbbrev?.default).filter(Boolean);
+    // Before the season starts the standings can be empty; fall back to the teams already in the file
+    if (teams.length === 0 && stored) teams = [...new Set(stored.games.flatMap((g) => [g.away, g.home]))];
+  } else {
+    const stale = stored.games.filter((g) => g.status !== "final" && new Date(g.date).getTime() < now);
+    teams = [...new Set(stale.map((g) => g.away))];
+  }
+  if (teams.length === 0) {
+    console.log("Season schedule is up to date");
+    return;
+  }
+
+  const games = new Map((stored?.games || []).map((g) => [g.id, g]));
+  for (const team of teams) {
+    try {
+      const schedule = await fetchJson(`https://api-web.nhle.com/v1/club-schedule-season/${team}/${season}`);
+      for (const game of schedule.games || []) {
+        if (game.gameType !== REGULAR_SEASON && game.gameType !== PLAYOFFS) continue;
+        games.set(String(game.id), compactScheduleGame(game));
+      }
+    } catch (e) {
+      console.error(`Failed to fetch the ${team} schedule:`, e.message);
+    }
+    await sleep(150);
+  }
+
+  const sorted = [...games.values()].sort((a, b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id));
+  await writeJson(file, { updatedAt: fullRefresh ? new Date(now).toISOString() : stored.updatedAt, games: sorted });
+  console.log(`Season schedule: ${sorted.length} games (${fullRefresh ? "all teams" : `${teams.length} teams`} refreshed)`);
+}
+
 // ---------- main ----------
 
 async function updateManifest(currentSeason) {
@@ -1004,6 +1073,12 @@ async function main() {
     await syncImpactRecords(currentSeason, new Map(stats.players.map((p) => [p.id, p])), { maxFetches: 40 });
   } catch (e) {
     console.error("Failed to sync impact records:", e.message);
+  }
+
+  try {
+    await syncSeasonSchedule(currentSeason);
+  } catch (e) {
+    console.error("Failed to sync the season schedule:", e.message);
   }
 
   if (youtubeApiKey) {

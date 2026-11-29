@@ -345,6 +345,11 @@
   "gamePage.col.decision": "Resultat",
   "gamePage.col.goalsAgainst": "IM",
   "gamePage.col.reason": "Orsak",
+  "gamePage.series.heading": "Säsongens möten",
+  "gamePage.series.thisGame": "Den här",
+  "gamePage.series.postponed": "Uppskjuten",
+  "gamePage.series.at": "@",
+  "gamePage.series.onlyGame": "Det här är lagens enda möte den här säsongen.",
 
   "notFound.text": "Hoppsan! Sidan finns inte",
   "notFound.home": "Till startsidan"
