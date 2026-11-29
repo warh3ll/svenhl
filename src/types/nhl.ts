@@ -151,6 +151,20 @@ export interface Game {
   overtimeType?: 'OT' | 'SO';
 }
 
+// One game of the season from schedule-{season}.json, for the season series on the game page
+export interface ScheduleGame {
+  id: string;
+  date: string;
+  away: string;
+  home: string;
+  awayScore: number | null;
+  homeScore: number | null;
+  status: 'final' | 'live' | 'scheduled';
+  // Set when the game is postponed, cancelled, etc. (NHL gameScheduleState other than OK)
+  scheduleState?: string;
+  ot?: 'OT' | 'SO';
+}
+
 export interface PlayerGameLogEntry {
   gameId: string;
   gameDate: string;
