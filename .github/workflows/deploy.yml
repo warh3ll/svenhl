@@ -23,6 +23,7 @@ jobs:
       cancel-in-progress: false
     outputs:
       pending_games: ${{ steps.pending.outputs.games }}
+      wait_seconds: ${{ steps.pending.outputs.wait }}
     steps:
       - uses: actions/checkout@v7
 
@@ -74,20 +75,35 @@ jobs:
         env:
           YOUTUBE_API_KEY: ${{ secrets.YOUTUBE_API_KEY }}
 
-      # Games starting soon, live, or finished in the last 12 hours without a highlight video
+      # Games starting soon, live, or finished in the last 12 hours without a highlight video.
+      # Also works out how long the follow-up job should wait before starting the next run:
+      # 20 minutes while games are updating, otherwise until shortly before the next game starts.
       - name: Check for games still updating
         id: pending
         run: |
           node -e '
-            const games = JSON.parse(require("fs").readFileSync("public/data/games.json", "utf8"));
+            const fs = require("fs");
+            const games = JSON.parse(fs.readFileSync("public/data/games.json", "utf8"));
             const now = Date.now();
             const pending = games.filter((g) => {
               const start = Date.parse(g.game_date);
               return start < now + 60 * 60 * 1000 && start > now - 12 * 60 * 60 * 1000 &&
                 !(g.status === "final" && g.highlight_video_id);
             });
-            console.log(`${pending.length} games still updating`);
-            require("fs").appendFileSync(process.env.GITHUB_OUTPUT, `games=${pending.length}\n`);
+            // Next game start, from the feed and the full season schedule
+            const starts = games.map((g) => Date.parse(g.game_date));
+            const manifest = JSON.parse(fs.readFileSync("public/data/manifest.json", "utf8"));
+            const scheduleFile = `public/data/schedule-${manifest.currentSeason}.json`;
+            if (fs.existsSync(scheduleFile)) {
+              for (const g of JSON.parse(fs.readFileSync(scheduleFile, "utf8")).games || []) starts.push(Date.parse(g.date));
+            }
+            const next = Math.min(...starts.filter((t) => t > now));
+            const MIN = 20 * 60, MAX = 340 * 60; // a job may run at most 6 hours
+            const wait = pending.length > 0 ? MIN
+              : Number.isFinite(next) ? Math.min(MAX, Math.max(MIN, Math.round((next - now) / 1000) - 50 * 60))
+              : MAX;
+            console.log(`${pending.length} games still updating, next run in ${Math.round(wait / 60)} minutes`);
+            fs.appendFileSync(process.env.GITHUB_OUTPUT, `games=${pending.length}\nwait=${wait}\n`);
           '
 
       - run: npm run build
@@ -112,17 +128,28 @@ jobs:
       - id: deployment
         uses: actions/deploy-pages@v5
 
-  # GitHub skips most scheduled runs (real gaps of 3-7 hours), so while games are live or
-  # waiting for highlight videos, each run starts the next one itself 20 minutes later.
-  # The chain stops on its own once every recent game is final with a video.
+  # GitHub skips most scheduled runs (lately only one run a day gets through), so the site
+  # can't rely on the schedule. Each run starts the next one itself: 20 minutes later while
+  # games are live or waiting for highlight videos, otherwise shortly before the next game
+  # starts (at most ~6 hours later). Only the newest chain keeps going, so extra runs
+  # (pushes, manual runs, the schedule) never pile up into parallel chains.
   follow-up:
     needs: [build, deploy]
-    if: fromJSON(needs.build.outputs.pending_games || '0') > 0
+    if: ${{ !cancelled() && needs.build.result == 'success' }}
     runs-on: ubuntu-latest
+    timeout-minutes: 350
     permissions:
       actions: write
     steps:
-      - run: sleep 1200
-      - run: gh workflow run deploy.yml --repo "$GITHUB_REPOSITORY" --ref main
+      - run: sleep "${{ needs.build.outputs.wait_seconds || 1200 }}"
+      - name: Start the next run unless a newer one is already going
+        run: |
+          newer=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/deploy.yml/runs?per_page=50" \
+            --jq "[.workflow_runs[] | select(.status != \"completed\" and .id > $GITHUB_RUN_ID)] | length")
+          if [ "$newer" -gt 0 ]; then
+            echo "A newer run is already active, letting it carry on"
+          else
+            gh workflow run deploy.yml --repo "$GITHUB_REPOSITORY" --ref main
+          fi
         env:
           GH_TOKEN: ${{ github.token }}
