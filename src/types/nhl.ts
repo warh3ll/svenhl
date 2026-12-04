@@ -52,6 +52,9 @@ export interface SwedishGoalie {
   savePercentage: number;
   goalsAgainstAverage: number;
   shutouts: number;
+  // Goals and assists this season; almost always 0 for a goalie
+  goals?: number;
+  assists?: number;
   saves: number;
   shotsAgainst: number;
   timeOnIce: string;

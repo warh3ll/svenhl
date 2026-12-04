@@ -92,6 +92,8 @@ const transformGoalie = (row: any): SwedishGoalie => ({
   savePercentage: Number(row.save_percentage) || 0,
   goalsAgainstAverage: Number(row.goals_against_average) || 0,
   shutouts: row.shutouts,
+  goals: row.goals || 0,
+  assists: row.assists || 0,
   saves: row.saves,
   shotsAgainst: row.shots_against,
   timeOnIce: row.time_on_ice || '0:00',

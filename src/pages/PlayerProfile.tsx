@@ -184,6 +184,13 @@ const PlayerProfile = () => {
                     [t('player.otLosses'), goalie.overtimeLosses],
                     [t('player.saves'), goalie.saves],
                     [t('player.shotsAgainst'), goalie.shotsAgainst],
+                    // Only on the rare season a goalie has scored or set up a goal
+                    ...(goalie.goals || goalie.assists
+                      ? ([
+                          [t('player.goals'), goalie.goals ?? 0],
+                          [t('player.assists'), goalie.assists ?? 0],
+                        ] as [string, number][])
+                      : []),
                   ]}
                 />
               </>
