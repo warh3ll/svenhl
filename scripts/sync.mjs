@@ -306,6 +306,9 @@ async function syncSeasonStats(season, isCurrentSeason) {
       save_percentage: g.savePct || 0,
       goals_against_average: g.goalsAgainstAverage || 0,
       shutouts: g.shutouts || 0,
+      // Rare, but goalies do score now and then
+      goals: g.goals || 0,
+      assists: g.assists || 0,
       saves: g.saves || 0,
       shots_against: g.shotsAgainst || 0,
       time_on_ice: g.timeOnIce ? `${Math.floor(g.timeOnIce / 60)}:00` : "0:00",
@@ -509,6 +512,9 @@ async function fetchSwedishGameStats(game, swedishPlayers, swedishGoalies) {
   // Shootout goals count on the scoreboard but are not points, so they are left out.
   const impact = { goals: 0, assists: 0, total: 0 };
 
+  // Goalies can score too (an empty-net goal, or an assist on a long pass): their points count like a skater's
+  const scorers = new Map([...swedishGoalies, ...swedishPlayers]);
+
   const landing = await fetchJson(`https://api-web.nhle.com/v1/gamecenter/${game.id}/landing`);
   for (const period of landing.summary?.scoring || []) {
     const periodNumber = period.periodDescriptor?.number || 0;
@@ -516,10 +522,10 @@ async function fetchSwedishGameStats(game, swedishPlayers, swedishGoalies) {
     for (const goal of period.goals || []) {
       if (!isShootout) {
         impact.total += 1 + (goal.assists || []).length;
-        if (swedishPlayers.has(String(goal.playerId))) impact.goals++;
-        impact.assists += (goal.assists || []).filter((a) => swedishPlayers.has(String(a.playerId))).length;
+        if (scorers.has(String(goal.playerId))) impact.goals++;
+        impact.assists += (goal.assists || []).filter((a) => scorers.has(String(a.playerId))).length;
       }
-      const scorer = swedishPlayers.get(String(goal.playerId));
+      const scorer = scorers.get(String(goal.playerId));
       if (scorer) {
         const firstNhlGoal = !isShootout && (await isFirstNhlGoal(goal, String(landing.season), landing.gameType));
         points.push({
@@ -535,7 +541,7 @@ async function fetchSwedishGameStats(game, swedishPlayers, swedishGoalies) {
         });
       }
       for (const assist of goal.assists || []) {
-        const assister = swedishPlayers.get(String(assist.playerId));
+        const assister = scorers.get(String(assist.playerId));
         if (assister) {
           points.push({
             playerId: String(assist.playerId),
@@ -853,6 +859,7 @@ const MIN_IMPACT_POINTS = 3;
 const byImpact = (a, b) =>
   (b.goals + b.assists) / b.total - (a.goals + a.assists) / a.total || b.goals + b.assists - (a.goals + a.assists);
 
+// swedishPlayers: every Swede who can score, goalies included
 async function syncImpactRecords(season, swedishPlayers, { maxFetches = Infinity } = {}) {
   const file = `impact-${season}.json`;
   const saved = await readJson(file, { checked: [], games: [] });
@@ -1056,9 +1063,9 @@ async function main() {
   if (seasonArg !== -1) {
     const season = process.argv[seasonArg + 1];
     if (!/^\d{8}$/.test(season ?? "")) throw new Error("--season expects an ID like 20252026");
-    const { players } = await syncSeasonStats(season, season === currentSeason);
+    const { players, goalies } = await syncSeasonStats(season, season === currentSeason);
     // Every finished game of the season, so a past season gets its full Impact list in one run
-    await syncImpactRecords(season, new Map(players.map((p) => [p.id, p])));
+    await syncImpactRecords(season, new Map([...goalies, ...players].map((p) => [p.id, p])));
     const manifest = await readJson("manifest.json", { seasons: [] });
     manifest.seasons = [...new Set([...manifest.seasons, season])].sort().reverse();
     await writeJson("manifest.json", manifest);
@@ -1070,7 +1077,9 @@ async function main() {
   await syncGames(stats);
   // Games from games.json are free; older gaps are filled a few at a time to keep each sync short
   try {
-    await syncImpactRecords(currentSeason, new Map(stats.players.map((p) => [p.id, p])), { maxFetches: 40 });
+    await syncImpactRecords(currentSeason, new Map([...stats.goalies, ...stats.players].map((p) => [p.id, p])), {
+      maxFetches: 40,
+    });
   } catch (e) {
     console.error("Failed to sync impact records:", e.message);
   }

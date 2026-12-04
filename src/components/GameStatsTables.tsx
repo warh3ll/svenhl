@@ -342,11 +342,14 @@ const decisionOf = (g: GoaliePerformance) => (g.decision !== undefined ? g.decis
 
 export const GoalieTable = ({
   goalies,
+  points = [],
   showDetails,
   season,
   teamOrder,
 }: {
   goalies: GoaliePerformance[];
+  // The game's Swedish scoring plays; on the rare night a goalie scores or assists, his show under his name
+  points?: GamePoint[];
   showDetails: boolean;
   season?: string;
   teamOrder: string[];
@@ -408,6 +411,7 @@ export const GoalieTable = ({
       playerCell={(g) => (
         <PlayerName playerId={g.goalieId} name={g.goalieName} teamAbbr={g.team} number={g.sweaterNumber} positionCode="G" season={season}>
           {!showDetails && didNotPlay(g) && <p className="text-xs text-muted-foreground">{t('gamePage.backup')}</p>}
+          {showDetails && <ScoringPlays points={points.filter((p) => p.playerId === g.goalieId)} />}
         </PlayerName>
       )}
     />
