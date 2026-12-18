@@ -127,11 +127,24 @@ const lastTeam = (teamAbbrevs) => teamAbbrevs?.split(",").pop()?.trim() || "UNK"
 const formatToi = (seconds) =>
   seconds ? `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, "0")}` : "0:00";
 
-const statsUrl = (kind, season, sortProperty, limit, report = "summary") =>
+// The stats API (since Dec 2026) only answers queries shaped like NHL.com's own: filters in a fixed order with the
+// season as a range, a playerId tiebreak in the sort, and at most 100 rows per page.
+const STATS_PAGE_SIZE = 100;
+const statsUrl = (kind, season, sortProperty, start, report = "summary") =>
   `https://api.nhle.com/stats/rest/en/${kind}/${report}?isAggregate=false&isGame=false` +
-  `&sort=${encodeURIComponent(JSON.stringify([{ property: sortProperty, direction: "DESC" }]))}` +
-  `&start=0&limit=${limit}` +
-  `&cayenneExp=${encodeURIComponent(`seasonId=${season} and gameTypeId=${REGULAR_SEASON} and nationalityCode="SWE"`)}`;
+  `&sort=${encodeURIComponent(JSON.stringify([{ property: sortProperty, direction: "DESC" }, { property: "playerId", direction: "ASC" }]))}` +
+  `&start=${start}&limit=${STATS_PAGE_SIZE}` +
+  `&cayenneExp=${encodeURIComponent(`gameTypeId=${REGULAR_SEASON} and nationalityCode="SWE" and seasonId<=${season} and seasonId>=${season}`)}`;
+
+// Every row of a stats report, a page at a time
+async function fetchStats(kind, season, sortProperty, report) {
+  const rows = [];
+  for (let start = 0; ; start += STATS_PAGE_SIZE) {
+    const { data = [], total = 0 } = await fetchJson(statsUrl(kind, season, sortProperty, start, report));
+    rows.push(...data);
+    if (data.length < STATS_PAGE_SIZE || rows.length >= total) return rows;
+  }
+}
 
 // Where a player was born, from the landing endpoint. Region (state/province) is mostly given for North America only.
 const birthplace = (player) => ({
@@ -230,11 +243,11 @@ const lastGamesPointStreak = (last5Games, season) => {
 
 async function syncSeasonStats(season, isCurrentSeason) {
   console.log(`Fetching Swedish skater and goalie stats for ${season}...`);
-  const skaters = (await fetchJson(statsUrl("skater", season, "points", 200))).data || [];
-  const goalies = (await fetchJson(statsUrl("goalie", season, "wins", 50))).data || [];
+  const skaters = await fetchStats("skater", season, "points");
+  const goalies = await fetchStats("goalie", season, "wins");
   // Hits and blocked shots are in the "realtime" report instead of the summary
   const realtime = new Map(
-    ((await fetchJson(statsUrl("skater", season, "hits", 200, "realtime"))).data || []).map((p) => [String(p.playerId), p]),
+    (await fetchStats("skater", season, "hits", "realtime")).map((p) => [String(p.playerId), p]),
   );
   console.log(`Found ${skaters.length} skaters and ${goalies.length} goalies`);
 
@@ -859,10 +872,14 @@ async function syncImpactRecords(season, swedishPlayers, { maxFetches = Infinity
   const checked = new Set(saved.checked);
   const games = new Map(saved.games.map((g) => [g.id, g]));
 
-  const schedule = await fetchJson(
-    `https://api.nhle.com/stats/rest/en/game?cayenneExp=${encodeURIComponent(`season=${season} and gameType=${REGULAR_SEASON}`)}`,
-  );
-  const finished = (schedule.data || []).filter((g) => g.gameStateId === 7).map((g) => String(g.id));
+  // Finished regular-season games from our own season schedule (the stats API's game list stopped working in Dec 2026)
+  let schedule = await readJson(`schedule-${season}.json`, null);
+  if (!schedule) {
+    await syncSeasonSchedule(season);
+    schedule = await readJson(`schedule-${season}.json`, { games: [] });
+  }
+  const isRegularSeason = (id) => id.slice(4, 6) === String(REGULAR_SEASON).padStart(2, "0");
+  const finished = schedule.games.filter((g) => g.status === "final" && isRegularSeason(g.id)).map((g) => g.id);
   const recent = new Map((await readJson("games.json", [])).map((g) => [g.id, g]));
 
   const add = (row) => {
@@ -1068,17 +1085,17 @@ async function main() {
   console.log(`Syncing current season ${currentSeason}`);
   const stats = await syncSeasonStats(currentSeason, true);
   await syncGames(stats);
+  try {
+    await syncSeasonSchedule(currentSeason);
+  } catch (e) {
+    console.error("Failed to sync the season schedule:", e.message);
+  }
+
   // Games from games.json are free; older gaps are filled a few at a time to keep each sync short
   try {
     await syncImpactRecords(currentSeason, new Map(stats.players.map((p) => [p.id, p])), { maxFetches: 40 });
   } catch (e) {
     console.error("Failed to sync impact records:", e.message);
-  }
-
-  try {
-    await syncSeasonSchedule(currentSeason);
-  } catch (e) {
-    console.error("Failed to sync the season schedule:", e.message);
   }
 
   if (youtubeApiKey) {
