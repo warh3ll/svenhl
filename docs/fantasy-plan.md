@@ -67,12 +67,49 @@ every game automatically.
 - The signed-in user's own team is highlighted.
 - Opening a team shows its six players and their points game by game.
 
-### Economy (later)
+### Prices and budget
 
-There will be a virtual-coin economy, for example a budget for the six players with a price per
-player. It will never involve real money. The details are not decided. To make room for it, every
-pick stores the player's price from the start (empty for now), so a budget can be added later
-without breaking existing teams.
+Every player has a price in virtual coins, and every team has a budget. Coins are only a
+team-building limit: they never involve real money and cannot be bought.
+
+The point of the budget is that nobody can field the six best players. A team can afford one or
+two stars and has to fill the rest with cheaper players.
+
+**Starting price.** Each player's price at the start of the season comes from:
+
+- **Last season's fantasy points per game.** Points are pulled toward the position average for
+  players with few games, so a player who scored in his only game isn't priced as a star, and a
+  rookie with no NHL games starts at the average.
+- **This season's cap hit.**
+- **Ranking within the position:** goalies, defensemen and forwards are each ranked among
+  themselves, so a goalie's high point totals don't make every goalie expensive.
+- **Blend and curve:** the two ranks are blended (70% points, 30% cap hit), then put on a curve
+  from the lowest to the highest price (4 to 15 coins). Only the top few players at each position
+  are expensive, and most are cheap.
+
+**Budget.** The budget is set halfway between the cheapest and the best possible team. With last
+season's numbers that is 24 and 85 coins, so the budget is 55 coins. A typical team costs about
+45.
+
+All of these values are settings that can be tuned. The pricing sheet (private, kept outside the
+repo) works the numbers out with the same formulas.
+
+**Weekly price changes.** Prices change every Sunday at 00:00, when the weekly swaps reset:
+
+- A player on a hot streak gets more expensive, and one on a cold streak gets cheaper.
+- Form is the player's fantasy points per game over his last 5 games, compared with what his
+  price expects.
+- A price moves at most 1 coin a week and stays between the lowest and highest price, so prices
+  drift with form instead of jumping.
+- The new prices are known before the week's swaps start, so everyone swaps on the same prices.
+
+**Coins in a team.**
+
+- A team starts with the full budget and buys its six players at their current prices.
+- A swap sells a player at his current price and buys the new one at his.
+- A team keeps its players when their prices change, even if the team is then worth more than
+  the budget. Every swap must leave the coin balance at 0 or more.
+- Buying a player before his price rises, and selling before it falls, is part of the game.
 
 ## How it fits the site
 
@@ -105,8 +142,10 @@ Notes:
 
 | Table | Contents |
 |---|---|
-| `teams` | id, owner (the user's account id), season, name, hidden, created_at |
-| `picks` | team, player id, slot (G/D/F), price (empty for now), added_at, removed_at |
+| `teams` | id, owner (the user's account id), season, name, coins (the team's coin balance), hidden, created_at |
+| `picks` | team, player id, slot (G/D/F), bought_for, sold_for, added_at, removed_at |
+| `player_prices` | season, player id, week (its Sunday), price: one row per player per week |
+| `settings` | the pricing settings: weights, lowest and highest price, curve, budget share, form games, weekly limit |
 | `player_game_stats` | season, game id, game start time, player id, goals, assists, blocked shots, penalty minutes, goalie win, shutout, saves |
 | `scoring` | one row per event with its point value |
 | `fantasy_players` | season, player id, name, slot (G/D/F), team: the players who can be picked |
@@ -125,6 +164,7 @@ Views compute each team's points:
   to tables directly. The functions check:
   - the roster mix (1 goalie, 2 defensemen, 3 forwards)
   - the weekly swap count
+  - that the team can afford the player at this week's price
   - that the player is in `fantasy_players` for the current season
   - the team-name rules
 - **Keys:** the browser uses Supabase's public (anon) key, which is safe to publish because of the
@@ -141,6 +181,8 @@ Views compute each team's points:
   - after reading each finished game's boxscore, upsert the stats of every Swede who played into
     `player_game_stats`
   - refresh `fantasy_players` from the season's player lists
+  - on the first run after Sunday 00:00 Swedish time, write the week's prices into
+    `player_prices`: starting prices once at the start of the season, then the weekly changes
 - **`.github/workflows/deploy.yml`:**
   - pass `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` to the sync
   - pass the public URL and anon key to the build
@@ -160,15 +202,14 @@ Views compute each team's points:
 1. **Supabase and sign-in:** create the project, set up email, magic-link sign-in, account menu,
    privacy note and delete account.
 2. **Scores:** the sync stores per-game stats; the scoring table and points views.
-3. **My team:** create a team with a name and pick 6 players under the 1/2/3 rule, then swap
-   with the weekly limit.
-4. **Leaderboard:** season and weekly tabs, and the team panel.
-5. **Later:** the virtual-coin economy.
+3. **Prices:** starting prices and the budget, then the weekly price changes in the sync.
+4. **My team:** create a team with a name and buy 6 players under the 1/2/3 rule within the
+   budget, then swap with the weekly limit.
+5. **Leaderboard:** season and weekly tabs, and the team panel.
 
 ## Open questions
 
-- How the economy works: the budget size, how player prices are set, and whether prices change
-  during the season.
+- The exact form rule for weekly price changes: how many games, and how big the step.
 - The Swedish name for the feature and its URL slug.
 - Whether a team can join mid-season and still compete on the season tab, or only on the weekly
   tab.
