@@ -27,6 +27,7 @@ await db.exec(`
   grant usage on schema public to anon, authenticated, service_role;
   -- Supabase grants everything on public tables to these roles by default
   alter default privileges in schema public grant all on tables to anon, authenticated, service_role;
+  alter default privileges in schema public grant all on functions to anon, authenticated, service_role;
 `);
 for (const file of migrations) await db.exec(readFileSync(path.join(migrationsDir, file), "utf8"));
 console.log(`Applied ${migrations.length} migration(s)\n`);
@@ -232,6 +233,7 @@ const syncArgs = {
   recentGames: new Map(),
   schedule: { games: Object.entries(gameDates).map(([id, date]) => ({ id, date, home: "NSH", away: "MIN", status: "final" })) },
   absences: new Map([["2027020003:12", "scratched"]]),
+  now: Date.parse("2027-10-20T12:00:00Z"),
   fetchGame: async (id) => {
     reads++;
     return fakeGame(id);
@@ -251,7 +253,15 @@ await syncFantasy({
   },
 });
 const whileUnread = await statusOf(11);
+const readThrough = async () =>
+  (await db.query(`select read_through from public.fantasy_sync_status where season = $1`, [season2])).rows[0]?.read_through?.toISOString();
+const firstReadThrough = await readThrough();
 console.log = quiet;
+check(
+  "Stats count as complete up to the game that failed",
+  firstReadThrough === gameDates[2027020003].replace("Z", ".000Z"),
+  firstReadThrough,
+);
 check(
   "A player isn't marked out while a game of his team is unread",
   whileUnread?.status === "playing",
@@ -262,6 +272,8 @@ console.log = () => {};
 await syncFantasy(syncArgs);
 console.log = quiet;
 check("The failed game is read on the next run", reads === 1, `${reads} reads`);
+const secondReadThrough = await readThrough();
+check("With every game read, stats are complete up to now", secondReadThrough === "2027-10-20T12:00:00.000Z", secondReadThrough);
 const p11 = await statusOf(11);
 const p12 = await statusOf(12);
 const g13 = await statusOf(13);
@@ -284,6 +296,106 @@ await syncFantasy(syncArgs);
 console.log = quiet;
 const linesAgain = (await db.query(`select count(*)::int n from public.player_game_stats where season = $1`, [season2])).rows[0].n;
 check("Another run reads nothing again and doubles nothing", reads === 0 && linesAgain === 6, `${reads} reads, ${linesAgain} lines`);
+
+// ---------- prices ----------
+// Season 2028-29 with simple settings, so the prices can be worked out by hand: prices from 40 to
+// 140 on a straight line (curve 1), 2 games before a player's stats count fully, form = his last
+// game, at most 10 coins a week.
+//   Week 1 (Oct 15, 2028) counts games before Saturday Oct 14, 12:00 Swedish time:
+//     forward 21: 2 games, 4 points each; cap hit 1.0 (the lower)
+//     forward 22: 2 games, 1 point each; cap hit 5.0 (the higher)
+//     forward 23: no games, no cap hit
+//     goalie 31: 2 wins with 20 saves (3 points each); goalie 32: a 10-save loss and a backup game
+//   Week 2 (Oct 22) adds games from then until Saturday Oct 21, 12:00:
+//     forward 21: 1 game, 0 points; forward 22: 2 goals on Saturday Oct 14 evening (after the
+//     week 1 cutoff); forward 23 and goalie 31: no games (frozen); goalie 32: a 30-save shutout;
+//     forward 24 joins the pool
+const season3 = "20282029";
+await db.exec(`
+  insert into public.settings (season, points_weight, cap_weight, lowest_price, highest_price, curve, full_weight_games, budget, form_games, weekly_price_limit, weekly_swaps, form_weight)
+    values ('${season3}', 0.85, 0.15, 40, 140, 1, 2, 500, 1, 10, 2, 0.5);
+  insert into public.fantasy_players (season, player_id, slot, team) values
+    ('${season3}', 21, 'F', 'NSH'), ('${season3}', 22, 'F', 'NSH'), ('${season3}', 23, 'F', 'NSH'),
+    ('${season3}', 31, 'G', 'MIN'), ('${season3}', 32, 'G', 'MIN');
+  insert into public.player_cap_hits values ('${season3}', 21, 1.0), ('${season3}', 22, 5.0);
+  insert into public.player_game_stats (season, game_id, game_start, player_id, team, played, goals, assists, blocked_shots, penalty_minutes, win, shutout, saves) values
+    ('${season3}', 2028020001, '2028-10-10T23:00:00Z', 21, 'NSH', true, 2, 0, 0, 0, false, false, 0),
+    ('${season3}', 2028020002, '2028-10-12T23:00:00Z', 21, 'NSH', true, 2, 0, 0, 0, false, false, 0),
+    ('${season3}', 2028020001, '2028-10-10T23:00:00Z', 22, 'NSH', true, 0, 1, 0, 0, false, false, 0),
+    ('${season3}', 2028020002, '2028-10-12T23:00:00Z', 22, 'NSH', true, 0, 1, 0, 0, false, false, 0),
+    ('${season3}', 2028020001, '2028-10-10T23:00:00Z', 31, 'MIN', true, 0, 0, 0, 0, true, false, 20),
+    ('${season3}', 2028020002, '2028-10-12T23:00:00Z', 31, 'MIN', true, 0, 0, 0, 0, true, false, 20),
+    ('${season3}', 2028020001, '2028-10-10T23:00:00Z', 32, 'MIN', true, 0, 0, 0, 0, false, false, 10),
+    ('${season3}', 2028020002, '2028-10-12T23:00:00Z', 32, 'MIN', false, 0, 0, 0, 0, false, false, 0),
+    ('${season3}', 2028020003, '2028-10-14T17:00:00Z', 22, 'NSH', true, 2, 0, 0, 0, false, false, 0),
+    ('${season3}', 2028020004, '2028-10-17T23:00:00Z', 21, 'NSH', true, 0, 0, 0, 0, false, false, 0),
+    ('${season3}', 2028020005, '2028-10-17T23:00:00Z', 32, 'MIN', true, 0, 0, 0, 0, true, true, 30);
+`);
+const ensure = async (now) => (await db.query(`select public.ensure_fantasy_prices($1::timestamptz) n`, [now])).rows[0].n;
+const setReadThrough = (ts) =>
+  db.query(
+    `insert into public.fantasy_sync_status (season, read_through) values ($1, $2)
+     on conflict (season) do update set read_through = excluded.read_through`,
+    [season3, ts],
+  );
+const pricesFor = async (w) =>
+  Object.fromEntries(
+    (await db.query(`select player_id, price from public.player_prices where season = $1 and week = $2 order by 1`, [season3, w])).rows.map(
+      (r) => [r.player_id, r.price],
+    ),
+  );
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+
+const cutoff = async (w) => (await db.query(`select public.fantasy_price_cutoff($1::date) c`, [w])).rows[0].c.toISOString();
+check("Prices count games before Saturday 12:00 Swedish time", (await cutoff("2026-12-20")) === "2026-12-19T11:00:00.000Z");
+check("…in summer time too", (await cutoff("2027-06-06")) === "2027-06-05T10:00:00.000Z");
+
+const monday = "2028-10-16T12:00:00Z";
+check("No prices before the sync has said how far it has read", (await ensure(monday)) === 0);
+await setReadThrough("2028-10-14T09:00:00Z");
+check("No prices while a game they count is still unread", (await ensure(monday)) === 0);
+await setReadThrough("2028-10-17T00:00:00Z");
+const written = await ensure(monday);
+const week1 = await pricesFor("2028-10-15");
+check("Starting prices for everyone in the pool", written === 5, `${written} written`);
+check(
+  "Starting prices: points per game by rank, cap hit, shrinkage, goalies by points",
+  same(week1, { 21: 125, 22: 55, 23: 90, 31: 140, 32: 40 }),
+  JSON.stringify(week1),
+);
+await db.exec(`insert into public.fantasy_players (season, player_id, slot, team) values ('${season3}', 24, 'F', 'NSH')`);
+check("A player new to the pool gets a price within the hour", (await ensure(monday)) === 1);
+check("…without changing anyone else's", same(await pricesFor("2028-10-15"), { ...week1, 24: 73 }));
+
+const saturdayEvening = "2028-10-21T19:00:00Z"; // 21:00 Swedish time
+const saturdayLate = "2028-10-21T20:30:00Z"; // 22:30 Swedish time
+await setReadThrough("2028-10-21T18:00:00Z");
+check("Next week's prices wait until Saturday 22:00", (await ensure(saturdayEvening)) === 0);
+await setReadThrough("2028-10-21T09:00:00Z");
+check("…and until the games they count are read", (await ensure(saturdayLate)) === 0);
+await setReadThrough("2028-10-21T18:00:00Z");
+const written2 = await ensure(saturdayLate);
+const week2 = await pricesFor("2028-10-22");
+check("Next week's prices for everyone", written2 === 6, `${written2} written`);
+check(
+  "Weekly change: at most 10 coins, frozen without games, Saturday evening counts for next week",
+  same(week2, { 21: 115, 22: 65, 23: 90, 24: 73, 31: 140, 32: 50 }),
+  JSON.stringify(week2),
+);
+check("Running again changes nothing", (await ensure(saturdayLate)) === 0 && same(await pricesFor("2028-10-22"), week2));
+
+const anonPrices = await as("anon", null, `select * from public.fantasy_current_prices`);
+check("Anon can read current prices", !anonPrices.error, anonPrices.error);
+const anonStatus = await as("anon", null, `select * from public.fantasy_sync_status`);
+check("Anon can't read the sync status", Boolean(anonStatus.error), anonStatus.error || "returned rows");
+for (const [role, user, sql] of [
+  ["anon", null, `select public.ensure_fantasy_prices()`],
+  ["authenticated", alice, `select public.write_fantasy_prices('${season3}', '2028-10-29')`],
+  ["authenticated", alice, `select * from public.fantasy_target_prices('${season3}', now())`],
+]) {
+  const result = await as(role, user, sql);
+  check(`${role === "anon" ? "Anon" : "Signed-in users"} can't run ${sql.match(/public\.(\w+)/)[1]}`, Boolean(result.error), result.error || "ran");
+}
 
 console.log(failures ? `\n${failures} failed` : "\nAll checks passed");
 process.exit(failures ? 1 : 0);

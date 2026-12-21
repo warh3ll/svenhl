@@ -1,5 +1,6 @@
 // SVENHL Fantasy (docs/fantasy-plan.md): turns finished games into per-game stat lines and writes
-// them, the player pool and leaderboard snapshots to Supabase. Called from sync.mjs.
+// them, the player pool, how far the stats are complete and leaderboard snapshots to Supabase.
+// Called from sync.mjs. The weekly prices are worked out in the database (pg_cron).
 //
 // Stats are stored, not fantasy points: the database works the points out from the scoring table.
 
@@ -160,6 +161,7 @@ export function supabaseStore(url, secretKey) {
 // schedule: the season schedule (schedule-<season>.json)
 // absences: Map "gameId:playerId" -> reason, from games.json
 // fetchGame(id): resolves to { landing, boxscore } for a game
+// now: the time in ms (tests only)
 export async function syncFantasy({
   store,
   season,
@@ -170,6 +172,7 @@ export async function syncFantasy({
   absences,
   fetchGame,
   maxGameFetches = MAX_GAME_FETCHES,
+  now = Date.now(),
 }) {
   const swedes = new Set([...players, ...goalies].map((p) => String(p.id)));
   const pool = [
@@ -212,6 +215,24 @@ export async function syncFantasy({
   );
   const newGames = [...games.keys()].filter((id) => !synced.has(id));
   for (const id of games.keys()) synced.add(id);
+
+  // How far the stats are complete, for the weekly prices: up to the start of the earliest game
+  // that has started but isn't stored (still on, or not read yet). Postponed games don't count.
+  const seasonGames = (schedule.games || []).filter(
+    (g) => Number(g.id.slice(4, 6)) === REGULAR_SEASON && g.id.startsWith(season.slice(0, 4)),
+  );
+  const notStored = seasonGames
+    .filter((g) => !g.scheduleState && !synced.has(g.id) && Date.parse(g.date) < now)
+    .map((g) => Date.parse(g.date));
+  const readThrough = new Date(Math.min(now, ...notStored)).toISOString();
+  // An empty schedule (a failed download) says nothing about how far the stats go
+  if (seasonGames.length > 0) {
+    await store.upsert(
+      "fantasy_sync_status",
+      [{ season, read_through: readThrough, updated_at: new Date(now).toISOString() }],
+      "season",
+    );
+  }
 
   // The player pool and who is out
   const lastGames = new Map(
@@ -259,6 +280,7 @@ export async function syncFantasy({
   const left = missing.length - fetched;
   console.log(
     `Fantasy: ${lines.length} stat lines from ${games.size} games (${newGames.length} new, ${fetched} older games read` +
-      `${left > 0 ? `, ${left} still to read` : ""}), ${pool.length} players (${out} out or scratched), ${snapshots} rank snapshots`,
+      `${left > 0 ? `, ${left} still to read` : ""}), ${pool.length} players (${out} out or scratched), ${snapshots} rank snapshots, ` +
+      `stats complete up to ${readThrough}`,
   );
 }
