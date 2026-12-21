@@ -301,10 +301,15 @@ These need an account owner and can't be done from code:
 ### Step 3: prices
 
 - **Build:** a database function that writes a week's prices, run by pg_cron every hour. It
-  does nothing once the week has its prices, so a missed hour doesn't matter.
-  - **Timing:** the sync runs at irregular times, so prices don't wait for it. From Saturday
-    12:00 the job writes the next week's prices from games that started before then. They take
-    effect on Sunday at 00:00.
+  does nothing once the week has its prices, so a missed hour doesn't matter. A player new to the
+  pool gets his price within the hour.
+  - **Timing:** from Saturday 22:00 Swedish time the job writes the next week's prices from games
+    that started before Saturday 12:00. They take effect on Sunday at 00:00. Waiting until 22:00
+    gives the sync, which runs at irregular times, the day to store Friday night's games.
+  - **Complete stats:** each sync run records how far its stats are complete: up to the start of
+    the earliest game that has started but isn't stored yet. The job writes a week's prices only
+    once that is past the week's Saturday 12:00, so a game that failed to download never leaves
+    a price too low.
   - **First week:** the starting-price formula from "Prices and budget", in SQL. Skaters' points
     rank uses `percent_rank()`, which is the same rank the sheet works out. Goalies are scored
     from lowest to highest points per game.
@@ -312,8 +317,10 @@ These need an account owner and can't be done from code:
     for a player who didn't play.
   - **New season:** the first weeks start from last season's final prices, until players have
     about 10 games. This can wait until the summer.
-  - **Fallback:** if a week has no prices yet, the team functions use the latest prices, as for a
-    frozen player.
+  - **Fallback:** if a week has no prices yet (the sync is late), the team functions use each
+    player's latest price, as for a frozen player.
+  - **Cap hits:** loaded into `player_cap_hits` by hand from a file outside the repo, never
+    committed.
 - **Done when:** the first week's prices match the pricing sheet's Price column for every player,
   with the sheet's stats updated to the same games. On December 21, 2026, the sheet had
   Ullmark 150, Wallstedt 106, Dahlin 150, Stenberg 111 and Björck 40.
