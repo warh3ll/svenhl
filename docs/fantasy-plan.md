@@ -70,6 +70,8 @@ every game automatically.
 - **This week tab:** points since Sunday, matching the swap reset.
 - Each row shows the rank, team name, points and the change since the last update.
 - The signed-in user's own team is highlighted.
+- Anyone can join at any time and appears on both tabs. A team that joins late is behind on the
+  season tab, but the weekly tab gives every team the same start each Sunday.
 - Opening a team shows its six players and their points game by game.
 
 ### Prices and budget
@@ -113,6 +115,9 @@ only. Last season is not used. Each player's price comes from:
 The player pool is every Swede with at least one NHL game this season. A player called up later
 joins once he has played.
 
+**From next season.** At the start of a season no games have been played, so prices start from the
+end of last season. Once players have about 10 games, prices switch to this season's stats only.
+
 **Budget.** Every team starts with 500 coins. With this season's numbers as of December 2026:
 
 - The cheapest possible team costs 242 coins, a typical team about 450 and the best possible
@@ -130,8 +135,10 @@ repo) works the numbers out with the same formulas.
 **Weekly price changes.** Prices change every Sunday at 00:00, when the weekly swaps reset:
 
 - A player on a hot streak gets more expensive, and one on a cold streak gets cheaper.
-- Form is the player's fantasy points per game over his last 5 games (for goalies, his last 5
-  games dressed), compared with what his price expects.
+- Each week a target price comes from the starting-price formula, run on a blend: half the
+  player's season points per game and half his last 5 games (for goalies, his last 5 games
+  dressed). The price moves toward the target. One formula covers both: a hot streak pulls the
+  price up, and a long good season keeps it high.
 - **Injured players keep their price.** A player who didn't play during the week, whether
   injured, scratched or in the minors, gets no price change that week. His price is frozen and he
   comes back at the same cost, since he may play just as well after his return.
@@ -298,8 +305,10 @@ These need an account owner and can't be done from code:
   - **First week:** the starting-price formula from "Prices and budget", in SQL. Skaters' points
     rank uses `percent_rank()`, which is the same rank the sheet works out. Goalies are scored
     from lowest to highest points per game.
-  - **Every later week:** the form rule (see open questions), the 10-coin limit and the freeze
+  - **Every later week:** the form rule from "Weekly price changes", the 10-coin limit and the freeze
     for a player who didn't play.
+  - **New season:** the first weeks start from last season's final prices, until players have
+    about 10 games. This can wait until the summer.
   - **Fallback:** if a week has no prices yet, the team functions use the latest prices, as for a
     frozen player.
 - **Done when:** the first week's prices match the pricing sheet's Price column for every player,
@@ -337,7 +346,8 @@ These need an account owner and can't be done from code:
     small "scratched" label, in the team, the picker and the team panel. Hovering or tapping
     says he hasn't played since that date, so he earns no points until he's back and his price
     doesn't change in a week he doesn't play.
-  - the Swedish page under `/sv`, its slug in `src/i18n/routes.json`, the page in
+  - the Swedish page at `/sv/fantasy` ("Fantasy" is the name in both languages), its slug in
+    `src/i18n/routes.json`, the page in
     `scripts/prerender-routes.mjs`, and every text in `src/i18n/en.json` and `sv.json`
     (`npm run i18n:check` passes)
 - **Done when:**
@@ -360,24 +370,3 @@ These need an account owner and can't be done from code:
 - a test team run for a full week first, so a Sunday reset with new prices and swaps has happened
   once
 - the site owner hides or renames a team from Supabase's table editor; no admin page is needed
-
-## Open questions
-
-Each has a suggested answer to confirm or change.
-
-- **The form rule for weekly prices.** Suggestion:
-  - Each week, a target price comes from the starting-price formula. It runs on a blend of half
-    the player's season points per game and half his last 5 games (for goalies, his last 5 games
-    dressed).
-  - The price moves toward the target by at most 10 coins.
-  - This reuses one formula. A hot streak pulls the price up, and a long good season keeps it
-    high.
-- **The Swedish name for the feature and its URL slug.** Suggestion: "Fantasy" in both languages,
-  with the slug `/sv/fantasy`.
-- **Joining mid-season.** Suggestion:
-  - Anyone can join at any time and appears on both tabs.
-  - A late team is behind on the season tab, but the weekly tab gives everyone the same start
-    each Sunday.
-- **Prices at the start of next season.** With no games played, this season's rule (current
-  season only) has nothing to go on. Suggestion: start from last season's prices and switch to
-  this-season stats once players have about 10 games. Can wait until the summer.
