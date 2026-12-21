@@ -87,9 +87,14 @@ two stars and has to fill the rest with cheaper players.
   from the lowest to the highest price (40 to 150 coins, always whole coins). Only the top few
   players at each position are expensive, and most are cheap.
 
-**Budget.** The budget is set halfway between the cheapest and the best possible team. With last
-season's numbers those cost 242 and 854 coins, so the budget is 550 coins (rounded to 10). A
-typical team costs about 450.
+**Budget.** Every team starts with 500 coins. With last season's numbers:
+
+- The cheapest possible team costs 242 coins, a typical team about 450 and the best possible
+  team 854.
+- Two stars fit: Erik Karlsson (148) and Nylander (147) with the cheapest goalie, defenseman and
+  two forwards cost 456, leaving 44 coins to upgrade one of them.
+- Three stars don't: any three players priced 129 or more, plus the cheapest fill, cost over 500.
+  Three players around 120 fit only with the cheapest possible fill.
 
 All of these values are settings that can be tuned. The pricing sheet (private, kept outside the
 repo) works the numbers out with the same formulas.
@@ -145,7 +150,7 @@ Notes:
 | `teams` | id, owner (the user's account id), season, name, coins (the team's coin balance), hidden, created_at |
 | `picks` | team, player id, slot (G/D/F), bought_for, sold_for, added_at, removed_at |
 | `player_prices` | season, player id, week (its Sunday), price: one row per player per week |
-| `settings` | the pricing settings: weights, lowest and highest price, curve, budget share, form games, weekly limit |
+| `settings` | the pricing settings: weights, lowest and highest price, curve, budget, form games, weekly limit |
 | `player_game_stats` | season, game id, game start time, player id, goals, assists, blocked shots, penalty minutes, goalie win, shutout, saves |
 | `scoring` | one row per event with its point value |
 | `fantasy_players` | season, player id, name, slot (G/D/F), team: the players who can be picked |
