@@ -138,6 +138,9 @@ repo) works the numbers out with the same formulas.
 - A price moves at most 10 coins a week and stays between the lowest and highest price, so prices
   drift with form instead of jumping.
 - The new prices are known before the week's swaps start, so everyone swaps on the same prices.
+  They count games that started before Saturday 12:00 Swedish time. Saturday's games start in the
+  evening Swedish time and may still be on at the reset, so they count toward the next
+  week's prices.
 
 **Coins in a team.**
 
@@ -149,8 +152,10 @@ repo) works the numbers out with the same formulas.
 
 ## How it fits the site
 
-The site today is static. GitHub Actions runs `scripts/sync.mjs` every hour, writes JSON to
-`public/data/`, builds the site and deploys it to GitHub Pages. Player stats stay that way.
+The site today is static. GitHub Actions runs `scripts/sync.mjs`, writes JSON to `public/data/`,
+builds the site and deploys it to GitHub Pages. Runs come every 20 minutes while games are on,
+and otherwise up to 6 hours apart (GitHub skips most scheduled runs, so each run starts the next).
+Player stats stay that way.
 
 Accounts, teams, picks and fantasy points need a database, so the feature adds **Supabase** on
 the free plan:
@@ -160,37 +165,50 @@ the free plan:
 | Database and magic-link sign-in | Supabase Free (500 MB, 50,000 monthly users) | Free |
 | Sending magic-link emails | Resend or Brevo free plan, set up as Supabase's mail server | Free |
 | Hosting | GitHub Pages (as today) | Free |
-| Hourly score updates | GitHub Actions (as today) | Free |
+| Score updates | GitHub Actions (as today) | Free |
+| Weekly prices | Supabase's built-in scheduler (pg_cron) | Free |
 
 Notes:
 
 - **Data size:** one season of fantasy stats is about 80 players × 82 games ≈ 6,500 rows, a few
   MB in total.
 - **Pausing:** Supabase pauses a free project after about a week with too little activity. The
-  hourly sync writes to the database, which keeps it active, including in the off-season.
+  sync writes to the database at least every 6 hours, which keeps it active, including in the
+  off-season.
 - **Email limits:** Supabase's built-in mail sender is only meant for testing and allows very few
   emails per hour, so an outside mail service is needed. It needs a few DNS records on
   svenhl.com.
 - **No surprise bills:** the free plans have no card on file and stop at their limits instead of
   charging.
 
-## Data model (sketch)
+## Data model
 
-| Table | Contents |
-|---|---|
-| `teams` | id, owner (the user's account id), season, name, coins (the team's coin balance), hidden, created_at |
-| `picks` | team, player id, slot (G/D/F), bought_for, sold_for, added_at, removed_at |
-| `player_prices` | season, player id, week (its Sunday), price: one row per player per week |
-| `settings` | the pricing settings: weights, lowest and highest price, curve, budget, form games, weekly limit |
-| `player_game_stats` | season, game id, game start time, player id, played (false for a goalie who dressed as backup), goals, assists, blocked shots, penalty minutes, goalie win, shutout, saves |
-| `scoring` | one row per event with its point value |
-| `fantasy_players` | season, player id, name, slot (G/D/F), team, out_since (date of the first team game he missed, empty while he plays): the players who can be picked |
+| Table | Contents | Who can read it |
+|---|---|---|
+| `fantasy_players` | season, player id, slot (G/D/F), team, status (`playing`, `scratched` or `out`), out_since: the players who can be picked | everyone |
+| `player_game_stats` | season, game id, game start, player id, team, played (false for a goalie who dressed as backup), goals, assists, blocked shots, penalty minutes, win, shutout, saves | everyone |
+| `scoring` | one row per event with its point value | everyone |
+| `settings` | the pricing settings: weights, lowest and highest price, curve, games before stats count fully, budget, form games, weekly limit | everyone |
+| `player_cap_hits` | season, player id, cap hit | nobody: only the price job reads it |
+| `player_prices` | season, player id, week (its Sunday), price: one row per player per week | everyone |
+| `teams` | id, owner (the user's account id), season, name, coins (the team's coin balance), hidden, created_at | everyone; hidden teams are left out |
+| `picks` | team, player id, slot, bought_for, sold_for, added_at, removed_at | everyone |
+| `swaps` | team, week, player out, player in, made_at: counts the week's swaps | the team's owner |
+| `rank_snapshots` | season, team, board (season or week), rank, taken_at: for the change since the last update | everyone |
 
-Views compute each team's points:
+Player names, team logos and headshots are not stored. The site already has them in
+`public/data/players-<season>.json` and `goalies-<season>.json`, and the fantasy pages look them up by
+player id.
 
-- A pick counts for the games whose start time falls between its `added_at` and `removed_at`.
+Views compute the points:
+
+- `player_game_points`: each stat line multiplied by the `scoring` values gives a player's fantasy
+  points per game.
+- `pick_points`: a pick counts for the games that start at or after its `added_at` and before its
+  `removed_at`. A game that is on when a player is swapped out still counts for the team that had
+  him. One that is on when he is swapped in doesn't count for his new team.
 - `team_points_season` adds up the season total.
-- `team_points_week` adds up the points since the latest Sunday 00:00 Stockholm time.
+- `team_points_week` adds up the points since the latest Sunday 00:00 Swedish time.
 
 ## Security
 
@@ -203,6 +221,8 @@ Views compute each team's points:
   - that the team can afford the player at this week's price
   - that the player is in `fantasy_players` for the current season
   - the team-name rules
+- **Cap hits stay private:** `player_cap_hits` has no read access for the browser. Only prices,
+  which blend in the cap hit, are public.
 - **Keys:** the browser uses Supabase's public (anon) key, which is safe to publish because of the
   access rules above. The sync uses the service-role key, stored as the GitHub secret
   `SUPABASE_SERVICE_ROLE_KEY`, and never ships to the browser.
@@ -211,49 +231,153 @@ Views compute each team's points:
   - users can delete their account and team
   - email addresses are never shown anywhere on the site
 
-## Changes to the site
+## Implementation
 
-- **`scripts/sync.mjs`:**
-  - after reading each finished game's boxscore, upsert the stats of every Swede who played into
-    `player_game_stats`, including a Swedish goalie who dressed as the backup (the boxscore lists
-    both goalies), so games dressed can be counted
-  - refresh `fantasy_players` from the season's player lists
-  - set `out_since` when a Swede's team finishes a game he wasn't in (for a goalie: wasn't
-    dressed for), and clear it when he plays again
-  - on the first run after Sunday 00:00 Swedish time, write the week's prices into
-    `player_prices`: starting prices once at the start of the season, then the weekly changes
-- **`.github/workflows/deploy.yml`:**
-  - pass `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` to the sync
-  - pass the public URL and anon key to the build
-- **New pages:**
-  - `/fantasy`: sign in, my team, and building or swapping players
-  - `/fantasy/leaderboard`
-  - Swedish versions under `/sv`, with slugs in `src/i18n/routes.json`
-  - both are added to `scripts/prerender-routes.mjs`
-- **Single teams:** GitHub Pages has no fallback for routes with an id in them, so a single team
-  opens in a panel on the leaderboard page instead of on its own URL.
-- **Injury icon:** a player with `out_since` set gets a small injury icon wherever he appears:
-  in my team, the player picker and the team panel. Hovering or tapping it says he hasn't
-  played since that date, so he earns no points and his price is frozen until he's back. The
-  NHL API doesn't say why a player is out (injury, scratch or the minors), so the text says
-  "out" and doesn't name a reason.
-- **Header:** a link to Fantasy, and a sign-in or account button.
-- **Texts:** all text goes in `src/i18n/en.json` and `src/i18n/sv.json`, as for the rest of the
-  site.
+The work is split into steps that each end in something that can be checked. The data comes
+first: stats and prices can then be compared with the pricing sheet before anyone signs in. The
+header link to Fantasy is only added at launch. Until then the pages work but aren't linked.
 
-## Build order
+### Setup by hand (Henrik)
 
-1. **Supabase and sign-in:** create the project, set up email, magic-link sign-in, account menu,
-   privacy note and delete account.
-2. **Scores:** the sync stores per-game stats; the scoring table and points views.
-3. **Prices:** starting prices and the budget, then the weekly price changes in the sync.
-4. **My team:** create a team with a name and buy 6 players under the 1/2/3 rule within the
-   budget, then swap with the weekly limit.
-5. **Leaderboard:** season and weekly tabs, and the team panel.
+These need an account owner and can't be done from code:
+
+1. **Supabase:** create a project on the free plan in an EU region.
+2. **Email:** create a Resend account, verify svenhl.com with the DNS records it lists, and enter
+   its SMTP details under Supabase's Auth settings. Brevo works the same way.
+3. **Sign-in links:** in Supabase's Auth URL settings, set the site URL to `https://svenhl.com`,
+   and allow the fantasy page's English and Swedish URLs plus the local dev server as redirects.
+4. **GitHub:**
+   - the secret `SUPABASE_SERVICE_ROLE_KEY`
+   - the variables `SUPABASE_URL` and `SUPABASE_ANON_KEY` (the anon key is public)
+5. **Cap hits:** import this season's cap hits from the private pricing sheet into
+   `player_cap_hits`, as a CSV in Supabase's table editor. They're entered by hand once a season
+   and never go through the repo.
+
+### Step 1: database
+
+- **Build:**
+  - the tables, views, access rules and functions above, as SQL files in
+    `supabase/migrations/`, applied with the Supabase CLI
+  - seed rows for `scoring` and `settings` with the values in this plan
+- **Done when:** the migrations apply to an empty project, and the browser's anon key can read
+  `scoring` but not `player_cap_hits`.
+
+### Step 2: the sync stores stats
+
+- **Build:** a fantasy step in `scripts/sync.mjs`, after `syncGames`, that writes to Supabase with
+  `@supabase/supabase-js`. It is skipped when `SUPABASE_URL` isn't set, so local syncs and forks
+  keep working.
+  - **Recent games:** `games.json` already has each Swede's stat line for the past week's finished
+    games, in `swedish_skaters` and `swedish_goalies`. They're upserted on every run, which also
+    picks up the NHL's corrections to a game's stats in its first days.
+  - **Older games:** finished games from `schedule-<season>.json` that aren't in
+    `player_game_stats` yet are fetched a few dozen per run, like the Impact records. The first
+    runs fill in the season so far, and later runs fill any gap.
+  - **Goalies:** a backup goalie gets a row with `played` false, so games dressed can be counted.
+    A win is decision `W`. A shutout is a win with 0 goals against, when he was his team's only
+    goalie in the game: the NHL doesn't credit shared shutouts.
+  - **`fantasy_players`:** refreshed from the season's player and goalie lists. When a Swede's
+    team finishes a game he wasn't in (for a goalie: wasn't dressed for), status and
+    `out_since` are set. Status is `scratched` when the game's `swedish_absent` list says so,
+    otherwise `out` (injured, ill or sent down). Both are cleared when he plays again.
+  - **`rank_snapshots`:** after new stats are written, the current ranks are saved, so the
+    leaderboard can show each team's change since the last update.
+- **`.github/workflows/deploy.yml`:** pass `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` to the
+  sync step.
+- **Done when:** after the backfill, each Swede's goals, assists and saves in Supabase add up to the
+  season totals in `players-<season>.json` and `goalies-<season>.json`, and each goalie's games dressed
+  match a count from the boxscores of his team's games, as done for the pricing sheet.
+
+### Step 3: prices
+
+- **Build:** a database function that writes a week's prices, run by pg_cron every hour. It
+  does nothing once the week has its prices, so a missed hour doesn't matter.
+  - **Timing:** the sync runs at irregular times, so prices don't wait for it. From Saturday
+    12:00 the job writes the next week's prices from games that started before then. They take
+    effect on Sunday at 00:00.
+  - **First week:** the starting-price formula from "Prices and budget", in SQL. Skaters' points
+    rank uses `percent_rank()`, which is the same rank the sheet works out. Goalies are scored
+    from lowest to highest points per game.
+  - **Every later week:** the form rule (see open questions), the 10-coin limit and the freeze
+    for a player who didn't play.
+  - **Fallback:** if a week has no prices yet, the team functions use the latest prices, as for a
+    frozen player.
+- **Done when:** the first week's prices match the pricing sheet's Price column for every player,
+  with the sheet's stats updated to the same games. On December 21, 2026, the sheet had
+  Ullmark 150, Wallstedt 106, Dahlin 150, Stenberg 111 and Björck 40.
+
+### Step 4: sign-in and account
+
+- **Build:**
+  - `src/lib/supabase.ts`: the Supabase client, from `VITE_SUPABASE_URL` and
+    `VITE_SUPABASE_ANON_KEY`. Without them (local development), the fantasy pages say the game
+    isn't available here.
+  - a sign-in form (email, then "check your inbox") and an account menu with sign-out, the
+    privacy note and delete account
+  - `delete_my_account()`: a database function that deletes the user and, through the foreign
+    keys, their team
+  - the build step in `deploy.yml` gets the public URL and anon key
+- **Load only where needed:** the Supabase library is only loaded on the fantasy pages, so the
+  rest of the site doesn't get slower. The header's account button loads it on first use.
+- **Done when:** a magic link signs in on svenhl.com, a reload keeps the user signed in, and
+  deleting the account removes the user and the team.
+
+### Step 5: my team
+
+- **Build:**
+  - `create_team(name, players)`: the first build of six players, with the name rules and the
+    budget checked
+  - `swap_player(out, in)`: one swap, checking the slot, the week's swap count, the coin balance
+    and that the new player isn't already on the team
+  - `rename_team(name)`
+  - the page `/fantasy` (`src/pages/Fantasy.tsx`): the team with each player's price, points and
+    games, the coin balance, the swaps left this week, and a player picker filtered by slot and
+    sorted by price or points
+  - the injury icon: a player who is `out` gets an injury icon, and a `scratched` player gets a
+    small "scratched" label, in the team, the picker and the team panel. Hovering or tapping
+    says he hasn't played since that date, so he earns no points until he's back and his price
+    doesn't change in a week he doesn't play.
+  - the Swedish page under `/sv`, its slug in `src/i18n/routes.json`, the page in
+    `scripts/prerender-routes.mjs`, and every text in `src/i18n/en.json` and `sv.json`
+    (`npm run i18n:check` passes)
+- **Done when:**
+  - a new account builds a team under 500 coins and can't save one over it
+  - a third swap in a week is refused
+  - a player swapped in during a live game doesn't score from that game
+
+### Step 6: leaderboard
+
+- **Build:** the page `/fantasy/leaderboard` with the season and weekly tabs, rank changes from
+  `rank_snapshots` and the signed-in user's team highlighted. Opening a team shows its six players
+  and their points game by game in a side panel, since Pages can't serve a URL per team. Swedish
+  version and prerendering as for `/fantasy`.
+- **Done when:** the totals on the page match `team_points_season` and `team_points_week` for a few
+  test teams.
+
+### Step 7: launch
+
+- the Fantasy link in the header, and both pages in the sitemap
+- a test team run for a full week first, so a Sunday reset with new prices and swaps has happened
+  once
+- the site owner hides or renames a team from Supabase's table editor; no admin page is needed
 
 ## Open questions
 
-- The exact form rule for weekly price changes: how many games, and how big the step.
-- The Swedish name for the feature and its URL slug.
-- Whether a team can join mid-season and still compete on the season tab, or only on the weekly
-  tab.
+Each has a suggested answer to confirm or change.
+
+- **The form rule for weekly prices.** Suggestion:
+  - Each week, a target price comes from the starting-price formula. It runs on a blend of half
+    the player's season points per game and half his last 5 games (for goalies, his last 5 games
+    dressed).
+  - The price moves toward the target by at most 10 coins.
+  - This reuses one formula. A hot streak pulls the price up, and a long good season keeps it
+    high.
+- **The Swedish name for the feature and its URL slug.** Suggestion: "Fantasy" in both languages,
+  with the slug `/sv/fantasy`.
+- **Joining mid-season.** Suggestion:
+  - Anyone can join at any time and appears on both tabs.
+  - A late team is behind on the season tab, but the weekly tab gives everyone the same start
+    each Sunday.
+- **Prices at the start of next season.** With no games played, this season's rule (current
+  season only) has nothing to go on. Suggestion: start from last season's prices and switch to
+  this-season stats once players have about 10 games. Can wait until the summer.
