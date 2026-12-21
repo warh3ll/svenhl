@@ -96,9 +96,17 @@ only. Last season is not used. Each player's price comes from:
     but per game played he looks only third-best.
 - **This season's cap hit.** It carries little weight, because young stars on cheap entry-level
   contracts would otherwise be priced far below how they play.
-- **Ranking within the position:** goalies, defensemen and forwards are each ranked among
-  themselves, so a goalie's high point totals don't make every goalie expensive.
-- **Blend and curve:** the two ranks are blended (85% points, 15% cap hit), then put on a curve
+- **Compared within the position:** goalies, defensemen and forwards are each compared only
+  among themselves, so a goalie's high point totals don't make every goalie expensive.
+  - **Skaters** are ranked by points per game. There are about 80 of them, so each step in the
+    ranking is a small price change.
+  - **Goalies** are scored by their actual points per game, from the lowest (0) to the highest
+    (1), not by rank. With only about 9 Swedish goalies, each step in a ranking would be a big
+    price jump, and a goalie just ahead of another would cost far more. Example, December 2026:
+    a third-string goalie with 9 games dressed would cost 83 by rank, close to the starters, and
+    costs 49 by points per game.
+- **Blend and curve:** the points score and the cap-hit rank are blended (85% points, 15% cap
+  hit), then put on a curve
   from the lowest to the highest price (40 to 150 coins, always whole coins). Only the top few
   players at each position are expensive, and most are cheap.
 
@@ -107,7 +115,7 @@ joins once he has played.
 
 **Budget.** Every team starts with 500 coins. With this season's numbers as of December 2026:
 
-- The cheapest possible team costs 242 coins, a typical team about 455 and the best possible
+- The cheapest possible team costs 242 coins, a typical team about 450 and the best possible
   team 878.
 - The most expensive players are Dahlin and Ullmark (150), Forsberg (147), Carlsson (146) and
   Erik Karlsson (143). Young stars price by how they play: Ivar Stenberg 111, Anton Frondell 75,
