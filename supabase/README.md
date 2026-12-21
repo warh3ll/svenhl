@@ -56,6 +56,29 @@ npx supabase db query --remote --file <path to cap-hits.sql>
 
 Prices already written don't change when cap hits are added later; only the next week's do.
 
+## Sign-in
+
+Users sign in on `/fantasy` (or `/sv/fantasy`) with an email link or code; there are no passwords.
+The auth settings are in `config.jsonc`, which matches the hosted project:
+
+```sh
+npx supabase config diff          # what a push would change
+npx supabase config push --yes    # applies it
+```
+
+- **Return addresses:** the site URL is `https://svenhl.com`, and the fantasy pages and the local
+  dev server (`npm run dev`, port 8080) are allowed as places a sign-in link returns to.
+- **Mail server:** Resend, connected with its Supabase integration in the dashboard. It isn't
+  declared in `config.jsonc`, so a push leaves it alone. Until it's connected, Supabase's built-in
+  sender only emails members of the Supabase team, at most 2 emails an hour, with its default
+  text.
+- **Email texts:** `templates/magic_link.html` (existing accounts) and `templates/confirmation.html`
+  (first sign-in) hold both the link and the code. A free project can only change them once it
+  sends through its own mail server: after Resend is connected, uncomment `auth.email.template` in
+  `config.jsonc` and push.
+- **Deleting an account:** `public.delete_my_account()`, called by the signed-in user from the
+  fantasy page. It deletes the user and, through the foreign keys, their teams.
+
 ## Keys
 
 - **Publishable key:** public, used by the site's build (`VITE_SUPABASE_PUBLISHABLE_KEY`).

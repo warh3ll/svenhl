@@ -399,5 +399,29 @@ for (const [role, user, sql] of [
   check(`${role === "anon" ? "Anon" : "Signed-in users"} can't run ${sql.match(/public\.(\w+)/)[1]}`, Boolean(result.error), result.error || "ran");
 }
 
+// ---------- deleting your own account (delete_my_account) ----------
+const carol = "44444444-4444-4444-4444-444444444444";
+await db.exec(`
+  insert into auth.users values ('${carol}');
+  insert into public.teams (id, owner, season, name, coins) values ('cccccccc-0000-0000-0000-000000000003', '${carol}', '20262027', 'Carol City', 0);
+  insert into public.picks (team_id, player_id, slot, bought_for, added_at) values ('cccccccc-0000-0000-0000-000000000003', 1, 'F', 140, '2026-12-01T00:00:00Z');
+`);
+const anonDelete = await as("anon", null, `select public.delete_my_account()`);
+check("Anon can't delete accounts", Boolean(anonDelete.error), anonDelete.error || "ran");
+const carolDelete = await as("authenticated", carol, `select public.delete_my_account()`);
+const afterDelete = (
+  await db.query(
+    `select (select count(*) from auth.users where id = $1)::int users, (select count(*) from public.teams where owner = $1)::int teams,
+            (select count(*) from public.picks where team_id = 'cccccccc-0000-0000-0000-000000000003')::int picks,
+            (select count(*) from auth.users where id = $2)::int bob`,
+    [carol, bob],
+  )
+).rows[0];
+check(
+  "A user deletes their own account, team and picks, and nobody else's",
+  !carolDelete.error && afterDelete.users === 0 && afterDelete.teams === 0 && afterDelete.picks === 0 && afterDelete.bob === 1,
+  carolDelete.error || JSON.stringify(afterDelete),
+);
+
 console.log(failures ? `\n${failures} failed` : "\nAll checks passed");
 process.exit(failures ? 1 : 0);
