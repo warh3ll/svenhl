@@ -84,12 +84,12 @@ two stars and has to fill the rest with cheaper players.
 - **Ranking within the position:** goalies, defensemen and forwards are each ranked among
   themselves, so a goalie's high point totals don't make every goalie expensive.
 - **Blend and curve:** the two ranks are blended (70% points, 30% cap hit), then put on a curve
-  from the lowest to the highest price (4 to 15 coins). Only the top few players at each position
-  are expensive, and most are cheap.
+  from the lowest to the highest price (40 to 150 coins, always whole coins). Only the top few
+  players at each position are expensive, and most are cheap.
 
 **Budget.** The budget is set halfway between the cheapest and the best possible team. With last
-season's numbers that is 24 and 85 coins, so the budget is 55 coins. A typical team costs about
-45.
+season's numbers those cost 242 and 854 coins, so the budget is 550 coins (rounded to 10). A
+typical team costs about 450.
 
 All of these values are settings that can be tuned. The pricing sheet (private, kept outside the
 repo) works the numbers out with the same formulas.
@@ -99,7 +99,7 @@ repo) works the numbers out with the same formulas.
 - A player on a hot streak gets more expensive, and one on a cold streak gets cheaper.
 - Form is the player's fantasy points per game over his last 5 games, compared with what his
   price expects.
-- A price moves at most 1 coin a week and stays between the lowest and highest price, so prices
+- A price moves at most 10 coins a week and stays between the lowest and highest price, so prices
   drift with form instead of jumping.
 - The new prices are known before the week's swaps start, so everyone swaps on the same prices.
 
