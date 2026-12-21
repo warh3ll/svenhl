@@ -52,13 +52,14 @@ async function as(role, user, sql, params) {
 
 // ---------- fantasy weeks ----------
 const week = async (ts) => (await db.query(`select public.fantasy_week($1::timestamptz)::text as w`, [ts])).rows[0].w;
-check("Saturday 23:30 Swedish time is still last week", (await week("2026-12-19T22:30:00Z")) === "2026-12-13");
-check("Sunday 00:30 Swedish time starts the new week", (await week("2026-12-19T23:30:00Z")) === "2026-12-20");
-check("Monday is in the week of the Sunday before", (await week("2026-12-21T12:00:00Z")) === "2026-12-20");
-check("Summer time: Sunday 00:30 CEST", (await week("2027-06-05T22:30:00Z")) === "2027-06-06");
-check("Night clocks go forward (March 28, 2027)", (await week("2027-03-27T23:30:00Z")) === "2027-03-28");
-const start = (await db.query(`select public.fantasy_week_start('2026-12-20')::text as s`)).rows[0].s;
-check("Week start is Sunday 00:00 Swedish time", start.startsWith("2026-12-19 23:00:00"), start);
+check("Monday 07:30 Swedish time is still last week", (await week("2026-12-21T06:30:00Z")) === "2026-12-14");
+check("Monday 08:00 Swedish time starts the new week", (await week("2026-12-21T07:00:00Z")) === "2026-12-21");
+check("Sunday night is in the week of the Monday before", (await week("2026-12-27T22:30:00Z")) === "2026-12-21");
+check("Summer time: Monday 08:30 CEST", (await week("2027-06-07T06:30:00Z")) === "2027-06-07");
+check("…and 07:30 CEST is still last week", (await week("2027-06-07T05:30:00Z")) === "2027-05-31");
+check("The week the clocks go forward (March 28, 2027)", (await week("2027-03-28T22:00:00Z")) === "2027-03-22");
+const start = (await db.query(`select public.fantasy_week_start('2026-12-21')::text as s`)).rows[0].s;
+check("Week start is Monday 08:00 Swedish time", start.startsWith("2026-12-21 07:00:00"), start);
 
 // ---------- seed rows ----------
 check("7 scoring values", (await db.query(`select count(*)::int n from public.scoring`)).rows[0].n === 7);
@@ -88,7 +89,7 @@ await db.exec(`
     ('aaaaaaaa-0000-0000-0000-000000000001', 1, 'F', 140, '2026-12-01T00:00:00Z'),
     ('aaaaaaaa-0000-0000-0000-000000000001', 3, 'G', 100, '2026-12-18T00:30:00Z');
   insert into public.swaps (team_id, week, player_out, player_in) values
-    ('aaaaaaaa-0000-0000-0000-000000000001', '2026-12-13', 2, 3);
+    ('aaaaaaaa-0000-0000-0000-000000000001', '2026-12-14', 2, 3);
 `);
 
 // ---------- points ----------
@@ -154,7 +155,7 @@ await bad("Team names are unique, ignoring case", `insert into public.teams (own
 await bad("One team per account per season", `insert into public.teams (owner, season, name, coins) values ('${alice}', '20262027', 'Second', 10)`);
 await bad("Coins can't go below 0", `update public.teams set coins = -1 where name = 'Alice FC'`);
 await bad("A player is on a team only once at a time", `insert into public.picks (team_id, player_id, slot, bought_for) values ('aaaaaaaa-0000-0000-0000-000000000001', 1, 'F', 10)`);
-await bad("Prices are set for a Sunday", `insert into public.player_prices values ('20262027', 1, '2026-12-21', 100)`);
+await bad("Prices are set for a Monday", `insert into public.player_prices values ('20262027', 1, '2026-12-20', 100)`);
 await bad("Out players have an out_since", `update public.fantasy_players set status = 'out' where player_id = 2`);
 
 // ---------- deleting an account ----------
@@ -301,13 +302,13 @@ check("Another run reads nothing again and doubles nothing", reads === 0 && line
 // Season 2028-29 with simple settings, so the prices can be worked out by hand: prices from 40 to
 // 140 on a straight line (curve 1), 2 games before a player's stats count fully, form = his last
 // game, at most 10 coins a week.
-//   Week 1 (Oct 15, 2028) counts games before Saturday Oct 14, 12:00 Swedish time:
+//   Week 1 (Monday Oct 16, 2028) counts games before Sunday Oct 15, 12:00 Swedish time:
 //     forward 21: 2 games, 4 points each; cap hit 1.0 (the lower)
 //     forward 22: 2 games, 1 point each; cap hit 5.0 (the higher)
 //     forward 23: no games, no cap hit
 //     goalie 31: 2 wins with 20 saves (3 points each); goalie 32: a 10-save loss and a backup game
-//   Week 2 (Oct 22) adds games from then until Saturday Oct 21, 12:00:
-//     forward 21: 1 game, 0 points; forward 22: 2 goals on Saturday Oct 14 evening (after the
+//   Week 2 (Oct 23) adds games from then until Sunday Oct 22, 12:00:
+//     forward 21: 1 game, 0 points; forward 22: 2 goals on Sunday Oct 15 evening (after the
 //     week 1 cutoff); forward 23 and goalie 31: no games (frozen); goalie 32: a 30-save shutout;
 //     forward 24 joins the pool
 const season3 = "20282029";
@@ -327,7 +328,7 @@ await db.exec(`
     ('${season3}', 2028020002, '2028-10-12T23:00:00Z', 31, 'MIN', true, 0, 0, 0, 0, true, false, 20),
     ('${season3}', 2028020001, '2028-10-10T23:00:00Z', 32, 'MIN', true, 0, 0, 0, 0, false, false, 10),
     ('${season3}', 2028020002, '2028-10-12T23:00:00Z', 32, 'MIN', false, 0, 0, 0, 0, false, false, 0),
-    ('${season3}', 2028020003, '2028-10-14T17:00:00Z', 22, 'NSH', true, 2, 0, 0, 0, false, false, 0),
+    ('${season3}', 2028020003, '2028-10-15T17:00:00Z', 22, 'NSH', true, 2, 0, 0, 0, false, false, 0),
     ('${season3}', 2028020004, '2028-10-17T23:00:00Z', 21, 'NSH', true, 0, 0, 0, 0, false, false, 0),
     ('${season3}', 2028020005, '2028-10-17T23:00:00Z', 32, 'MIN', true, 0, 0, 0, 0, true, true, 30);
 `);
@@ -347,16 +348,16 @@ const pricesFor = async (w) =>
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
 const cutoff = async (w) => (await db.query(`select public.fantasy_price_cutoff($1::date) c`, [w])).rows[0].c.toISOString();
-check("Prices count games before Saturday 12:00 Swedish time", (await cutoff("2026-12-20")) === "2026-12-19T11:00:00.000Z");
-check("…in summer time too", (await cutoff("2027-06-06")) === "2027-06-05T10:00:00.000Z");
+check("Prices count games before Sunday 12:00 Swedish time", (await cutoff("2026-12-21")) === "2026-12-20T11:00:00.000Z");
+check("…in summer time too", (await cutoff("2027-06-07")) === "2027-06-06T10:00:00.000Z");
 
 const monday = "2028-10-16T12:00:00Z";
 check("No prices before the sync has said how far it has read", (await ensure(monday)) === 0);
-await setReadThrough("2028-10-14T09:00:00Z");
+await setReadThrough("2028-10-15T09:00:00Z");
 check("No prices while a game they count is still unread", (await ensure(monday)) === 0);
 await setReadThrough("2028-10-17T00:00:00Z");
 const written = await ensure(monday);
-const week1 = await pricesFor("2028-10-15");
+const week1 = await pricesFor("2028-10-16");
 check("Starting prices for everyone in the pool", written === 5, `${written} written`);
 check(
   "Starting prices: points per game by rank, cap hit, shrinkage, goalies by points",
@@ -365,24 +366,25 @@ check(
 );
 await db.exec(`insert into public.fantasy_players (season, player_id, slot, team) values ('${season3}', 24, 'F', 'NSH')`);
 check("A player new to the pool gets a price within the hour", (await ensure(monday)) === 1);
-check("…without changing anyone else's", same(await pricesFor("2028-10-15"), { ...week1, 24: 73 }));
+check("…without changing anyone else's", same(await pricesFor("2028-10-16"), { ...week1, 24: 73 }));
 
-const saturdayEvening = "2028-10-21T19:00:00Z"; // 21:00 Swedish time
-const saturdayLate = "2028-10-21T20:30:00Z"; // 22:30 Swedish time
-await setReadThrough("2028-10-21T18:00:00Z");
-check("Next week's prices wait until Saturday 22:00", (await ensure(saturdayEvening)) === 0);
-await setReadThrough("2028-10-21T09:00:00Z");
-check("…and until the games they count are read", (await ensure(saturdayLate)) === 0);
-await setReadThrough("2028-10-21T18:00:00Z");
-const written2 = await ensure(saturdayLate);
-const week2 = await pricesFor("2028-10-22");
+const sundayMorning = "2028-10-22T09:30:00Z"; // 11:30 Swedish time
+const sundayAfternoon = "2028-10-22T14:00:00Z"; // 16:00 Swedish time
+await setReadThrough(sundayMorning);
+check("Next week's prices wait until Sunday 12:00", (await ensure(sundayMorning)) === 0);
+await setReadThrough("2028-10-22T09:00:00Z");
+check("…and until the games they count are read", (await ensure(sundayAfternoon)) === 0);
+await setReadThrough(sundayAfternoon);
+const written2 = await ensure(sundayAfternoon);
+const week2 = await pricesFor("2028-10-23");
 check("Next week's prices for everyone", written2 === 6, `${written2} written`);
 check(
-  "Weekly change: at most 10 coins, frozen without games, Saturday evening counts for next week",
+  "Weekly change: at most 10 coins, frozen without games, Sunday evening counts for next week",
   same(week2, { 21: 115, 22: 65, 23: 90, 24: 73, 31: 140, 32: 50 }),
   JSON.stringify(week2),
 );
-check("Running again changes nothing", (await ensure(saturdayLate)) === 0 && same(await pricesFor("2028-10-22"), week2));
+check("Running again changes nothing", (await ensure(sundayAfternoon)) === 0 && same(await pricesFor("2028-10-23"), week2));
+check("Next week's prices aren't this week's yet", (await week(sundayAfternoon)) === "2028-10-16");
 
 const anonPrices = await as("anon", null, `select * from public.fantasy_current_prices`);
 check("Anon can read current prices", !anonPrices.error, anonPrices.error);
@@ -390,7 +392,7 @@ const anonStatus = await as("anon", null, `select * from public.fantasy_sync_sta
 check("Anon can't read the sync status", Boolean(anonStatus.error), anonStatus.error || "returned rows");
 for (const [role, user, sql] of [
   ["anon", null, `select public.ensure_fantasy_prices()`],
-  ["authenticated", alice, `select public.write_fantasy_prices('${season3}', '2028-10-29')`],
+  ["authenticated", alice, `select public.write_fantasy_prices('${season3}', '2028-10-30')`],
   ["authenticated", alice, `select * from public.fantasy_target_prices('${season3}', now())`],
 ]) {
   const result = await as(role, user, sql);

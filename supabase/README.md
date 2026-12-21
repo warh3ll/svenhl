@@ -39,8 +39,9 @@ npx supabase db push --yes --remote            # applies it
 ## Prices
 
 pg_cron runs `public.ensure_fantasy_prices()` at 7 minutes past every hour. It writes the current
-week's prices and, from Saturday 22:00 Swedish time, the next week's, once the sync has stored
-every game they count (`fantasy_sync_status`). To see the latest runs:
+week's prices and, from Sunday 12:00 Swedish time, the next week's, once the sync has stored
+every game they count (`fantasy_sync_status`). A week starts on Monday at 08:00 Swedish time.
+To see the latest runs:
 
 ```sh
 npx supabase db query --remote --read-only "select status, return_message, start_time from cron.job_run_details order by start_time desc limit 5"
