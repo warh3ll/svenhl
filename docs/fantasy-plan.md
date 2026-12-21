@@ -170,7 +170,7 @@ the free plan:
 | Need | Service | Cost |
 |---|---|---|
 | Database and magic-link sign-in | Supabase Free (500 MB, 50,000 monthly users) | Free |
-| Sending magic-link emails | Resend or Brevo free plan, set up as Supabase's mail server | Free |
+| Sending magic-link emails | Resend free plan (100 emails a day), set up as Supabase's mail server | Free |
 | Hosting | GitHub Pages (as today) | Free |
 | Score updates | GitHub Actions (as today) | Free |
 | Weekly prices | Supabase's built-in scheduler (pg_cron) | Free |
@@ -230,9 +230,9 @@ Views compute the points:
   - the team-name rules
 - **Cap hits stay private:** `player_cap_hits` has no read access for the browser. Only prices,
   which blend in the cap hit, are public.
-- **Keys:** the browser uses Supabase's public (anon) key, which is safe to publish because of the
-  access rules above. The sync uses the service-role key, stored as the GitHub secret
-  `SUPABASE_SERVICE_ROLE_KEY`, and never ships to the browser.
+- **Keys:** the browser uses Supabase's publishable key, which is safe to publish because of the
+  access rules above. The sync uses the secret key (it acts as the database's service role),
+  stored as the GitHub secret `SUPABASE_SECRET_KEY`, and never ships to the browser.
 - **Privacy:**
   - a short privacy note says that email addresses are stored, and why
   - users can delete their account and team
@@ -248,14 +248,17 @@ header link to Fantasy is only added at launch. Until then the pages work but ar
 
 These need an account owner and can't be done from code:
 
-1. **Supabase:** create a project on the free plan in an EU region.
-2. **Email:** create a Resend account, verify svenhl.com with the DNS records it lists, and enter
-   its SMTP details under Supabase's Auth settings. Brevo works the same way.
+1. **Supabase (done):** the project `svenhl` on the free plan, in the EU (Ireland).
+2. **Email:** create a Resend account, verify svenhl.com with the DNS records it lists, and connect
+   it with Resend's Supabase integration, which fills in Supabase's mail settings. Brevo is the
+   fallback: 300 free emails a day instead of 100, but its free plan adds "Sent with Brevo" to
+   every email. Switching is only a settings change in Supabase.
 3. **Sign-in links:** in Supabase's Auth URL settings, set the site URL to `https://svenhl.com`,
    and allow the fantasy page's English and Swedish URLs plus the local dev server as redirects.
 4. **GitHub:**
-   - the secret `SUPABASE_SERVICE_ROLE_KEY`
-   - the variables `SUPABASE_URL` and `SUPABASE_ANON_KEY` (the anon key is public)
+   - the secret `SUPABASE_SECRET_KEY` (done)
+   - the variable `SUPABASE_URL` (done), and `SUPABASE_PUBLISHABLE_KEY` for the site's build in
+     step 4 (the publishable key is public)
 5. **Cap hits:** import this season's cap hits from the private pricing sheet into
    `player_cap_hits`, as a CSV in Supabase's table editor. They're entered by hand once a season
    and never go through the repo.
@@ -266,7 +269,7 @@ These need an account owner and can't be done from code:
   - the tables, views, access rules and functions above, as SQL files in
     `supabase/migrations/`, applied with the Supabase CLI
   - seed rows for `scoring` and `settings` with the values in this plan
-- **Done when:** the migrations apply to an empty project, and the browser's anon key can read
+- **Done when:** the migrations apply to an empty project, and the browser's publishable key can read
   `scoring` but not `player_cap_hits`.
 
 ### Step 2: the sync stores stats
@@ -289,7 +292,7 @@ These need an account owner and can't be done from code:
     otherwise `out` (injured, ill or sent down). Both are cleared when he plays again.
   - **`rank_snapshots`:** after new stats are written, the current ranks are saved, so the
     leaderboard can show each team's change since the last update.
-- **`.github/workflows/deploy.yml`:** pass `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` to the
+- **`.github/workflows/deploy.yml`:** pass `SUPABASE_URL` and `SUPABASE_SECRET_KEY` to the
   sync step.
 - **Done when:** after the backfill, each Swede's goals, assists and saves in Supabase add up to the
   season totals in `players-<season>.json` and `goalies-<season>.json`, and each goalie's games dressed
@@ -319,13 +322,13 @@ These need an account owner and can't be done from code:
 
 - **Build:**
   - `src/lib/supabase.ts`: the Supabase client, from `VITE_SUPABASE_URL` and
-    `VITE_SUPABASE_ANON_KEY`. Without them (local development), the fantasy pages say the game
+    `VITE_SUPABASE_PUBLISHABLE_KEY`. Without them (local development), the fantasy pages say the game
     isn't available here.
   - a sign-in form (email, then "check your inbox") and an account menu with sign-out, the
     privacy note and delete account
   - `delete_my_account()`: a database function that deletes the user and, through the foreign
     keys, their team
-  - the build step in `deploy.yml` gets the public URL and anon key
+  - the build step in `deploy.yml` gets the public URL and publishable key
 - **Load only where needed:** the Supabase library is only loaded on the fantasy pages, so the
   rest of the site doesn't get slower. The header's account button loads it on first use.
 - **Done when:** a magic link signs in on svenhl.com, a reload keeps the user signed in, and
