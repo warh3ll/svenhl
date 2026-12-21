@@ -55,6 +55,11 @@ Everyone plays in one shared leaderboard, and many teams can hold the same playe
 
 A 2-minute minor penalty costs 0.5 points, a 5-minute major 1.25, and a 10-minute misconduct 2.5.
 
+Goals, assists and penalty minutes count for every player, goalies included, at the same values
+as for skaters. A goalie goal or assist is rare but does happen: in 2026–27 Jesper Wallstedt has
+scored a goal and Jonas Johansson has an assist. The sync reads goalies' goals, assists and penalty
+minutes from the boxscore along with their saves.
+
 The point values live in one settings table, so they can be tuned without code changes. Raw
 stats are stored per game and points are computed from them. A change to the values recalculates
 every game automatically.
