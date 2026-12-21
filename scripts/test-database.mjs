@@ -161,5 +161,129 @@ await db.exec(`delete from auth.users where id = '${alice}'`);
 const left = (await db.query(`select (select count(*) from public.teams where owner = '${alice}')::int teams, (select count(*) from public.picks)::int picks, (select count(*) from public.swaps)::int swaps`)).rows[0];
 check("Deleting an account removes its team, picks and swaps", left.teams === 0 && left.picks === 0 && left.swaps === 0, JSON.stringify(left));
 
+// ---------- the sync's fantasy step (scripts/fantasy.mjs) on made-up games ----------
+// Season 2027-28 keeps it apart from the rows above. NSH plays three games:
+//   game 1: players 11 and 12 play
+//   game 2: player 11 misses it, player 12 too
+//   game 3: player 11 plays; player 12 is a healthy scratch
+// Goalie 13 (MIN) starts game 1 with a shutout win and is the backup in games 2 and 3.
+const { syncFantasy } = await import("./fantasy.mjs");
+const store = {
+  async selectAll(table, columns, s, orderBy) {
+    const { rows } = await db.query(`select ${columns} from public.${table} where season = $1 order by ${orderBy}`, [s]);
+    return rows.map((r) =>
+      Object.fromEntries(Object.entries(r).map(([k, v]) => [k, v instanceof Date ? v.toISOString() : typeof v === "bigint" ? Number(v) : v])),
+    );
+  },
+  async upsert(table, rows, conflict, { ignoreDuplicates = false } = {}) {
+    for (const row of rows) {
+      const cols = Object.keys(row);
+      const keys = conflict.split(",");
+      const update = cols.filter((c) => !keys.includes(c)).map((c) => `${c} = excluded.${c}`);
+      await db.query(
+        `insert into public.${table} (${cols}) values (${cols.map((_, i) => `$${i + 1}`)})
+         on conflict (${conflict}) ${ignoreDuplicates ? "do nothing" : `do update set ${update}`}`,
+        cols.map((c) => row[c]),
+      );
+    }
+  },
+  async insert(table, rows) {
+    for (const row of rows) {
+      const cols = Object.keys(row);
+      await db.query(`insert into public.${table} (${cols}) values (${cols.map((_, i) => `$${i + 1}`)})`, cols.map((c) => row[c]));
+    }
+  },
+};
+const season2 = "20272028";
+const gameDates = { 2027020001: "2027-10-10T23:00:00Z", 2027020002: "2027-10-12T23:00:00Z", 2027020003: "2027-10-14T23:00:00Z" };
+const skater = (id, extra = {}) => ({ playerId: id, goals: 0, assists: 0, blockedShots: 0, pim: 0, ...extra });
+const boxscores = {
+  2027020001: {
+    nsh: [skater(11, { goals: 1 }), skater(12, { assists: 1 })],
+    min: [{ playerId: 13, toi: "60:00", decision: "W", goalsAgainst: 0, saves: 25 }, { playerId: 99, toi: "00:00" }],
+  },
+  2027020002: { nsh: [], min: [{ playerId: 99, toi: "60:00", decision: "L", goalsAgainst: 3 }, { playerId: 13, toi: "00:00" }] },
+  2027020003: { nsh: [skater(11, { blockedShots: 2 })], min: [{ playerId: 99, toi: "60:00" }, { playerId: 13, toi: "00:00" }] },
+};
+const fakeGame = (id) => ({
+  landing: { summary: { scoring: [] } },
+  boxscore: {
+    id: Number(id),
+    season: Number(season2),
+    gameType: 2,
+    startTimeUTC: gameDates[id],
+    homeTeam: { abbrev: "NSH" },
+    awayTeam: { abbrev: "MIN" },
+    playerByGameStats: {
+      homeTeam: { forwards: boxscores[id].nsh, defense: [], goalies: [] },
+      awayTeam: { forwards: [], defense: [], goalies: boxscores[id].min },
+    },
+  },
+});
+let reads = 0;
+const syncArgs = {
+  store,
+  season: season2,
+  players: [
+    { id: "11", position: "C", team_abbr: "NSH" },
+    { id: "12", position: "D", team_abbr: "NSH" },
+  ],
+  goalies: [{ id: "13", team_abbr: "MIN" }],
+  recentGames: new Map(),
+  schedule: { games: Object.entries(gameDates).map(([id, date]) => ({ id, date, home: "NSH", away: "MIN", status: "final" })) },
+  absences: new Map([["2027020003:12", "scratched"]]),
+  fetchGame: async (id) => {
+    reads++;
+    return fakeGame(id);
+  },
+};
+const statusOf = async (id) =>
+  (await db.query(`select status, out_since from public.fantasy_players where season = $1 and player_id = $2`, [season2, id])).rows[0];
+const quiet = console.log;
+console.log = () => {}; // the step's own summary line
+
+// First run: game 3 can't be downloaded
+await syncFantasy({
+  ...syncArgs,
+  fetchGame: async (id) => {
+    if (id === "2027020003") throw new Error("refused");
+    return fakeGame(id);
+  },
+});
+const whileUnread = await statusOf(11);
+console.log = quiet;
+check(
+  "A player isn't marked out while a game of his team is unread",
+  whileUnread?.status === "playing",
+  `player 11 missed game 2 and played game 3, which failed: ${whileUnread?.status}`,
+);
+
+console.log = () => {};
+await syncFantasy(syncArgs);
+console.log = quiet;
+check("The failed game is read on the next run", reads === 1, `${reads} reads`);
+const p11 = await statusOf(11);
+const p12 = await statusOf(12);
+const g13 = await statusOf(13);
+check("A player who played the latest game is playing", p11?.status === "playing");
+check(
+  "A scratch is marked from the first game missed",
+  p12?.status === "scratched" && new Date(p12.out_since).toISOString() === gameDates[2027020002].replace("Z", ".000Z"),
+  JSON.stringify(p12),
+);
+check("A goalie dressed as backup isn't out", g13?.status === "playing", JSON.stringify(g13));
+const lines = (await db.query(`select player_id, game_id::text, played, goals, assists, blocked_shots, win, shutout, saves from public.player_game_stats where season = $1 order by game_id, player_id`, [season2])).rows;
+const line = (game, player) => lines.find((l) => l.game_id === String(game) && l.player_id === player);
+check("Stat lines for every Swede who dressed", lines.length === 6, `${lines.length} lines`);
+check("The shutout is credited", line(2027020001, 13)?.shutout === true && line(2027020001, 13)?.saves === 25);
+check("The backup goalie's game is stored as not played", line(2027020002, 13)?.played === false);
+
+reads = 0;
+console.log = () => {};
+await syncFantasy(syncArgs);
+console.log = quiet;
+const linesAgain = (await db.query(`select count(*)::int n from public.player_game_stats where season = $1`, [season2])).rows[0].n;
+check("Another run reads nothing again and doubles nothing", reads === 0 && linesAgain === 6, `${reads} reads, ${linesAgain} lines`);
+
 console.log(failures ? `\n${failures} failed` : "\nAll checks passed");
 process.exit(failures ? 1 : 0);
