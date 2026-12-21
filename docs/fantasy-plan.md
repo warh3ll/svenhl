@@ -176,7 +176,7 @@ Notes:
 | `settings` | the pricing settings: weights, lowest and highest price, curve, budget, form games, weekly limit |
 | `player_game_stats` | season, game id, game start time, player id, played (false for a goalie who dressed as backup), goals, assists, blocked shots, penalty minutes, goalie win, shutout, saves |
 | `scoring` | one row per event with its point value |
-| `fantasy_players` | season, player id, name, slot (G/D/F), team: the players who can be picked |
+| `fantasy_players` | season, player id, name, slot (G/D/F), team, out_since (date of the first team game he missed, empty while he plays): the players who can be picked |
 
 Views compute each team's points:
 
@@ -210,6 +210,8 @@ Views compute each team's points:
     `player_game_stats`, including a Swedish goalie who dressed as the backup (the boxscore lists
     both goalies), so games dressed can be counted
   - refresh `fantasy_players` from the season's player lists
+  - set `out_since` when a Swede's team finishes a game he wasn't in (for a goalie: wasn't
+    dressed for), and clear it when he plays again
   - on the first run after Sunday 00:00 Swedish time, write the week's prices into
     `player_prices`: starting prices once at the start of the season, then the weekly changes
 - **`.github/workflows/deploy.yml`:**
@@ -222,6 +224,11 @@ Views compute each team's points:
   - both are added to `scripts/prerender-routes.mjs`
 - **Single teams:** GitHub Pages has no fallback for routes with an id in them, so a single team
   opens in a panel on the leaderboard page instead of on its own URL.
+- **Injury icon:** a player with `out_since` set gets a small injury icon wherever he appears:
+  in my team, the player picker and the team panel. Hovering or tapping it says he hasn't
+  played since that date, so he earns no points and his price is frozen until he's back. The
+  NHL API doesn't say why a player is out (injury, scratch or the minors), so the text says
+  "out" and doesn't name a reason.
 - **Header:** a link to Fantasy, and a sign-in or account button.
 - **Texts:** all text goes in `src/i18n/en.json` and `src/i18n/sv.json`, as for the rest of the
   site.
