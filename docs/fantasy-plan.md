@@ -51,7 +51,7 @@ Everyone plays in one shared leaderboard, and many teams can hold the same playe
 | Penalty minute | −0.25 |
 | Goalie win | +2 |
 | Shutout | +3 |
-| Save | +0.1 |
+| Save | +0.05 |
 
 A 2-minute minor penalty costs 0.5 points, a 5-minute major 1.25, and a 10-minute misconduct 2.5.
 
