@@ -86,6 +86,14 @@ only. Last season is not used. Each player's price comes from:
 - **This season's fantasy points per game.** Points are pulled toward the position average for
   players with few games, so a player who scored in his only game isn't priced as a star, and a
   newly called-up player starts near the average.
+  - **Skaters:** points per game played. Games missed through injury, healthy scratches or the
+    minors don't lower the price.
+  - **Goalies:** points per game dressed, counting games as starter or backup. Goalies share the
+    net, and a goalie only scores for a fantasy team on nights he plays, so the one who starts
+    most often is worth the most. Games he wasn't dressed for, injured or in the minors, don't
+    count, so an injury doesn't lower his price either. Example, December 2026: Wallstedt has
+    played 31 of Minnesota's 38 games and has more fantasy points than any other Swedish goalie,
+    but per game played he looks only third-best.
 - **This season's cap hit.** It carries little weight, because young stars on cheap entry-level
   contracts would otherwise be priced far below how they play.
 - **Ranking within the position:** goalies, defensemen and forwards are each ranked among
@@ -114,8 +122,11 @@ repo) works the numbers out with the same formulas.
 **Weekly price changes.** Prices change every Sunday at 00:00, when the weekly swaps reset:
 
 - A player on a hot streak gets more expensive, and one on a cold streak gets cheaper.
-- Form is the player's fantasy points per game over his last 5 games, compared with what his
-  price expects.
+- Form is the player's fantasy points per game over his last 5 games (for goalies, his last 5
+  games dressed), compared with what his price expects.
+- **Injured players keep their price.** A player who didn't play during the week, whether
+  injured, scratched or in the minors, gets no price change that week. His price is frozen and he
+  comes back at the same cost, since he may play just as well after his return.
 - A price moves at most 10 coins a week and stays between the lowest and highest price, so prices
   drift with form instead of jumping.
 - The new prices are known before the week's swaps start, so everyone swaps on the same prices.
@@ -163,7 +174,7 @@ Notes:
 | `picks` | team, player id, slot (G/D/F), bought_for, sold_for, added_at, removed_at |
 | `player_prices` | season, player id, week (its Sunday), price: one row per player per week |
 | `settings` | the pricing settings: weights, lowest and highest price, curve, budget, form games, weekly limit |
-| `player_game_stats` | season, game id, game start time, player id, goals, assists, blocked shots, penalty minutes, goalie win, shutout, saves |
+| `player_game_stats` | season, game id, game start time, player id, played (false for a goalie who dressed as backup), goals, assists, blocked shots, penalty minutes, goalie win, shutout, saves |
 | `scoring` | one row per event with its point value |
 | `fantasy_players` | season, player id, name, slot (G/D/F), team: the players who can be picked |
 
@@ -196,7 +207,8 @@ Views compute each team's points:
 
 - **`scripts/sync.mjs`:**
   - after reading each finished game's boxscore, upsert the stats of every Swede who played into
-    `player_game_stats`
+    `player_game_stats`, including a Swedish goalie who dressed as the backup (the boxscore lists
+    both goalies), so games dressed can be counted
   - refresh `fantasy_players` from the season's player lists
   - on the first run after Sunday 00:00 Swedish time, write the week's prices into
     `player_prices`: starting prices once at the start of the season, then the weekly changes
