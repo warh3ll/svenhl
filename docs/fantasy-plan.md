@@ -13,8 +13,9 @@ Everyone plays in one shared leaderboard, and many teams can hold the same playe
 ### Account
 
 - Signing up with an email address is required to have a team.
-- Sign-in is by magic link: the user enters their email and clicks the link they get. There are
-  no passwords.
+- Sign-in is by magic link: the user enters their email and clicks the link they get. The same
+  email has a code that can be typed on the page instead, for when the email is read on another
+  device or a mail scanner has already opened the link. There are no passwords.
 - The browser remembers the sign-in. Supabase keeps the session in the browser and renews it on
   its own, so users stay signed in until they sign out or clear their browser data. A magic link
   is only needed on a new device or browser.
@@ -252,8 +253,9 @@ These need an account owner and can't be done from code:
    it with Resend's Supabase integration, which fills in Supabase's mail settings. Brevo is the
    fallback: 300 free emails a day instead of 100, but its free plan adds "Sent with Brevo" to
    every email. Switching is only a settings change in Supabase.
-3. **Sign-in links:** in Supabase's Auth URL settings, set the site URL to `https://svenhl.com`,
-   and allow the fantasy page's English and Swedish URLs plus the local dev server as redirects.
+3. **Sign-in links (from code):** the site URL `https://svenhl.com` and the allowed return
+   addresses (the fantasy page in both languages and the local dev server) are in
+   `supabase/config.jsonc` and pushed with `supabase config push`.
 4. **GitHub:**
    - the secret `SUPABASE_SECRET_KEY` (done)
    - the variable `SUPABASE_URL` (done), and `SUPABASE_PUBLISHABLE_KEY` for the site's build in
@@ -330,13 +332,17 @@ These need an account owner and can't be done from code:
   - `src/lib/supabase.ts`: the Supabase client, from `VITE_SUPABASE_URL` and
     `VITE_SUPABASE_PUBLISHABLE_KEY`. Without them (local development), the fantasy pages say the game
     isn't available here.
-  - a sign-in form (email, then "check your inbox") and an account menu with sign-out, the
-    privacy note and delete account
+  - a sign-in form (email, then "check your inbox" with a field for the code) and an account card
+    with sign-out, the privacy note and delete account, both on the fantasy page
+  - the sign-in emails in English and Swedish, with the link and the code. A free project can only
+    change its email texts once it sends through its own mail server, so they go live after
+    Resend is connected.
   - `delete_my_account()`: a database function that deletes the user and, through the foreign
     keys, their team
   - the build step in `deploy.yml` gets the public URL and publishable key
 - **Load only where needed:** the Supabase library is only loaded on the fantasy pages, so the
-  rest of the site doesn't get slower. The header's account button loads it on first use.
+  rest of the site doesn't get slower. An account button in the header comes with the header link
+  at launch, and loads the library on first use.
 - **Done when:** a magic link signs in on svenhl.com, a reload keeps the user signed in, and
   deleting the account removes the user and the team.
 
