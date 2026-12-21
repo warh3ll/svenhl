@@ -35,8 +35,8 @@ Everyone plays in one shared leaderboard, and many teams can hold the same playe
 ### Swaps
 
 - 2 swaps per week, usable at any time.
-- Swaps reset every Sunday at 00:00 Swedish time (Europe/Stockholm). Unused swaps do not carry
-  over.
+- Swaps reset every Monday at 08:00 Swedish time (Europe/Stockholm). By then the weekend's
+  games, Sunday night's included, have all ended. Unused swaps do not carry over.
 - A player who is swapped in only scores in games that start after the swap.
 - A player who is swapped out keeps the points he already earned for the team.
 - After every swap the team must still be 1 goalie, 2 defensemen and 3 forwards.
@@ -67,11 +67,11 @@ every game automatically.
 ### Leaderboard
 
 - **Season tab:** total points so far.
-- **This week tab:** points since Sunday, matching the swap reset.
+- **This week tab:** points since Monday 08:00, matching the swap reset.
 - Each row shows the rank, team name, points and the change since the last update.
 - The signed-in user's own team is highlighted.
 - Anyone can join at any time and appears on both tabs. A team that joins late is behind on the
-  season tab, but the weekly tab gives every team the same start each Sunday.
+  season tab, but the weekly tab gives every team the same start each Monday.
 - Opening a team shows its six players and their points game by game.
 
 ### Prices and budget
@@ -132,7 +132,7 @@ end of last season. Once players have about 10 games, prices switch to this seas
 All of these values are settings that can be tuned. The pricing sheet (private, kept outside the
 repo) works the numbers out with the same formulas.
 
-**Weekly price changes.** Prices change every Sunday at 00:00, when the weekly swaps reset:
+**Weekly price changes.** Prices change every Monday at 08:00, when the weekly swaps reset:
 
 - A player on a hot streak gets more expensive, and one on a cold streak gets cheaper.
 - Each week a target price comes from the starting-price formula, run on a blend: half the
@@ -145,9 +145,8 @@ repo) works the numbers out with the same formulas.
 - A price moves at most 10 coins a week and stays between the lowest and highest price, so prices
   drift with form instead of jumping.
 - The new prices are known before the week's swaps start, so everyone swaps on the same prices.
-  They count games that started before Saturday 12:00 Swedish time. Saturday's games start in the
-  evening Swedish time and may still be on at the reset, so they count toward the next
-  week's prices.
+  They count games that started before Sunday 12:00 Swedish time, so they can be written on
+  Sunday and known for the rest of the day. Sunday's games count toward the next week's prices.
 
 **Coins in a team.**
 
@@ -197,7 +196,7 @@ Notes:
 | `scoring` | one row per event with its point value | everyone |
 | `settings` | the pricing settings: weights, lowest and highest price, curve, games before stats count fully, budget, form games, weekly limit | everyone |
 | `player_cap_hits` | season, player id, cap hit | nobody: only the price job reads it |
-| `player_prices` | season, player id, week (its Sunday), price: one row per player per week | everyone |
+| `player_prices` | season, player id, week (its Monday), price: one row per player per week | everyone |
 | `teams` | id, owner (the user's account id), season, name, coins (the team's coin balance), hidden, created_at | everyone; hidden teams are left out |
 | `picks` | team, player id, slot, bought_for, sold_for, added_at, removed_at | everyone |
 | `swaps` | team, week, player out, player in, made_at: counts the week's swaps | the team's owner |
@@ -215,7 +214,7 @@ Views compute the points:
   `removed_at`. A game that is on when a player is swapped out still counts for the team that had
   him. One that is on when he is swapped in doesn't count for his new team.
 - `team_points_season` adds up the season total.
-- `team_points_week` adds up the points since the latest Sunday 00:00 Swedish time.
+- `team_points_week` adds up the points since the latest Monday 08:00 Swedish time.
 
 ## Security
 
@@ -303,12 +302,12 @@ These need an account owner and can't be done from code:
 - **Build:** a database function that writes a week's prices, run by pg_cron every hour. It
   does nothing once the week has its prices, so a missed hour doesn't matter. A player new to the
   pool gets his price within the hour.
-  - **Timing:** from Saturday 22:00 Swedish time the job writes the next week's prices from games
-    that started before Saturday 12:00. They take effect on Sunday at 00:00. Waiting until 22:00
-    gives the sync, which runs at irregular times, the day to store Friday night's games.
+  - **Timing:** from Sunday 12:00 Swedish time the job writes the next week's prices from games
+    that started before then, as soon as the sync has stored them. They take effect on Monday at
+    08:00.
   - **Complete stats:** each sync run records how far its stats are complete: up to the start of
     the earliest game that has started but isn't stored yet. The job writes a week's prices only
-    once that is past the week's Saturday 12:00, so a game that failed to download never leaves
+    once that is past the week's Sunday 12:00, so a game that failed to download never leaves
     a price too low.
   - **First week:** the starting-price formula from "Prices and budget", in SQL. Skaters' points
     rank uses `percent_rank()`, which is the same rank the sheet works out. Goalies are scored
@@ -377,6 +376,6 @@ These need an account owner and can't be done from code:
 ### Step 7: launch
 
 - the Fantasy link in the header, and both pages in the sitemap
-- a test team run for a full week first, so a Sunday reset with new prices and swaps has happened
+- a test team run for a full week first, so a Monday reset with new prices and swaps has happened
   once
 - the site owner hides or renames a team from Supabase's table editor; no admin page is needed
