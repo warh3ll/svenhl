@@ -75,26 +75,33 @@ team-building limit: they never involve real money and cannot be bought.
 The point of the budget is that nobody can field the six best players. A team can afford one or
 two stars and has to fill the rest with cheaper players.
 
-**Starting price.** Each player's price at the start of the season comes from:
+**Starting price.** The game starts in the middle of a season, so prices come from this season
+only. Last season is not used. Each player's price comes from:
 
-- **Last season's fantasy points per game.** Points are pulled toward the position average for
+- **This season's fantasy points per game.** Points are pulled toward the position average for
   players with few games, so a player who scored in his only game isn't priced as a star, and a
-  rookie with no NHL games starts at the average.
-- **This season's cap hit.**
+  newly called-up player starts near the average.
+- **This season's cap hit.** It carries little weight, because young stars on cheap entry-level
+  contracts would otherwise be priced far below how they play.
 - **Ranking within the position:** goalies, defensemen and forwards are each ranked among
   themselves, so a goalie's high point totals don't make every goalie expensive.
-- **Blend and curve:** the two ranks are blended (70% points, 30% cap hit), then put on a curve
+- **Blend and curve:** the two ranks are blended (85% points, 15% cap hit), then put on a curve
   from the lowest to the highest price (40 to 150 coins, always whole coins). Only the top few
   players at each position are expensive, and most are cheap.
 
-**Budget.** Every team starts with 500 coins. With last season's numbers:
+The player pool is every Swede with at least one NHL game this season. A player called up later
+joins once he has played.
 
-- The cheapest possible team costs 242 coins, a typical team about 450 and the best possible
-  team 854.
-- Two stars fit: Erik Karlsson (148) and Nylander (147) with the cheapest goalie, defenseman and
-  two forwards cost 456, leaving 44 coins to upgrade one of them.
-- Three stars don't: any three players priced 129 or more, plus the cheapest fill, cost over 500.
-  Three players around 120 fit only with the cheapest possible fill.
+**Budget.** Every team starts with 500 coins. With this season's numbers as of December 2026:
+
+- The cheapest possible team costs 242 coins, a typical team about 455 and the best possible
+  team 878.
+- The most expensive players are Dahlin and Ullmark (150), Forsberg (147), Carlsson (146) and
+  Erik Karlsson (143). Young stars price by how they play: Ivar Stenberg 111, Anton Frondell 75,
+  Viggo Björck 40.
+- Two stars fit: Dahlin and Forsberg with the cheapest goalie, defenseman and two forwards cost
+  457, leaving 43 coins to upgrade one of them.
+- Three stars don't: Dahlin, Forsberg and Carlsson with the cheapest fill cost 563.
 
 All of these values are settings that can be tuned. The pricing sheet (private, kept outside the
 repo) works the numbers out with the same formulas.
