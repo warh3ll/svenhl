@@ -1,15 +1,93 @@
 import { useState } from 'react';
+import type { Session } from '@supabase/supabase-js';
 import Header from '@/components/Header';
 import Footer from '@/components/Footer';
 import SEO from '@/components/SEO';
 import AccountCard from '@/components/fantasy/AccountCard';
+import { useFantasyPoints } from '@/components/fantasy/format';
 import SignInCard from '@/components/fantasy/SignInCard';
+import TeamBuilder from '@/components/fantasy/TeamBuilder';
+import TeamView from '@/components/fantasy/TeamView';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
+import { useFantasyNow, useFantasyPool, useMyTeam } from '@/hooks/useFantasy';
 import { useSession } from '@/hooks/useSession';
 import { useI18n } from '@/i18n';
 import { supabase } from '@/lib/supabase';
 
-// SVENHL Fantasy (docs/fantasy-plan.md). Step 4: sign-in and the account. The team comes in step 5.
+// The scoring table in the database (supabase/migrations/*_fantasy_schema.sql)
+const SCORING: [string, number][] = [
+  ['goal', 2],
+  ['assist', 1],
+  ['blockedShot', 0.2],
+  ['penaltyMinute', -0.25],
+  ['win', 2],
+  ['shutout', 3],
+  ['save', 0.05],
+];
+
+/** The rules in short, for everyone */
+const HowItWorks = () => {
+  const { t } = useI18n();
+  const format = useFantasyPoints();
+  return (
+    <Card className="max-w-2xl">
+      <CardHeader>
+        <CardTitle className="text-lg">{t('fantasy.rules.title')}</CardTitle>
+      </CardHeader>
+      <CardContent className="grid gap-6 sm:grid-cols-2">
+        <ul className="list-disc space-y-1.5 pl-5 text-sm text-muted-foreground">
+          <li>{t('fantasy.rules.team')}</li>
+          <li>{t('fantasy.rules.budget')}</li>
+          <li>{t('fantasy.rules.swaps')}</li>
+          <li>{t('fantasy.rules.prices')}</li>
+          <li>{t('fantasy.rules.free')}</li>
+        </ul>
+        <table className="w-full text-sm">
+          <caption className="mb-1 text-left font-medium">{t('fantasy.rules.scoring')}</caption>
+          <tbody>
+            {SCORING.map(([event, points]) => (
+              <tr key={event} className="border-b last:border-0">
+                <th scope="row" className="py-1 text-left font-normal text-muted-foreground">
+                  {t(`fantasy.rules.event.${event}`)}
+                </th>
+                <td className="py-1 text-right tabular-nums">
+                  {points < 0 ? '−' : '+'}
+                  {format(Math.abs(points))}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </CardContent>
+    </Card>
+  );
+};
+
+/** The signed-in user's team, or the builder until they have one */
+const Game = ({ session }: { session: Session }) => {
+  const { t } = useI18n();
+  const now = useFantasyNow();
+  const pool = useFantasyPool(now.data?.season);
+  const team = useMyTeam(session.user.id, now.data);
+
+  if (now.error || pool.error || team.error) {
+    return (
+      <p role="alert" className="text-destructive">
+        {t('fantasy.loadFailed')}
+      </p>
+    );
+  }
+  if (now.isLoading || pool.isLoading || team.isLoading || !pool.data) {
+    return <Skeleton className="h-96 max-w-2xl" />;
+  }
+  if (!now.data) return <p className="text-muted-foreground">{t('fantasy.noSeason')}</p>;
+  if (team.data) return <TeamView now={now.data} team={team.data} pool={pool.data} />;
+  if (!pool.data.some((p) => p.price !== null)) return <p className="text-muted-foreground">{t('fantasy.noPrices')}</p>;
+  return <TeamBuilder now={now.data} pool={pool.data} />;
+};
+
+// SVENHL Fantasy (docs/fantasy-plan.md): sign-in, the team and swaps. The leaderboard comes in step 6.
 const Fantasy = () => {
   const { t } = useI18n();
   const { session, loading } = useSession();
@@ -37,8 +115,18 @@ const Fantasy = () => {
                 {t('fantasy.account.deleted')}
               </p>
             )}
-            <p className="text-muted-foreground">{t('fantasy.comingSoon')}</p>
-            {session ? <AccountCard session={session} onDeleted={() => setDeleted(true)} /> : <SignInCard />}
+            {session ? (
+              <>
+                <Game session={session} />
+                <HowItWorks />
+                <AccountCard session={session} onDeleted={() => setDeleted(true)} />
+              </>
+            ) : (
+              <>
+                <SignInCard />
+                <HowItWorks />
+              </>
+            )}
           </div>
         )}
       </main>

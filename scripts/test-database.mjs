@@ -399,6 +399,153 @@ for (const [role, user, sql] of [
   check(`${role === "anon" ? "Anon" : "Signed-in users"} can't run ${sql.match(/public\.(\w+)/)[1]}`, Boolean(result.error), result.error || "ran");
 }
 
+// ---------- building a team, swaps and renaming (step 5) ----------
+// Season 2029-30, the latest with settings and so the current one, with prices set by hand:
+//   week of Monday Oct 15, 2029: goalies 41: 150, 42: 60; defensemen 51: 120, 52: 70, 53: 50;
+//                                forwards 61: 140, 62: 80, 63: 60, 64: 40
+//   week of Monday Oct 22: the same, but 61 costs 130 and 64 costs 50
+const season4 = "20292030";
+const dave = "55555555-5555-5555-5555-555555555555";
+const erin = "66666666-6666-6666-6666-666666666666";
+const frank = "77777777-7777-7777-7777-777777777777";
+const slots = { 41: "G", 42: "G", 51: "D", 52: "D", 53: "D", 61: "F", 62: "F", 63: "F", 64: "F" };
+const octPrices = { 41: 150, 42: 60, 51: 120, 52: 70, 53: 50, 61: 140, 62: 80, 63: 60, 64: 40 };
+const priceRows = (w, prices) => Object.entries(prices).map(([id, price]) => `('${season4}', ${id}, '${w}', ${price})`);
+await db.exec(`
+  insert into auth.users values ('${dave}'), ('${erin}'), ('${frank}');
+  insert into public.settings (season, points_weight, cap_weight, lowest_price, highest_price, curve, full_weight_games, budget, form_games, weekly_price_limit, weekly_swaps, form_weight)
+    values ('${season4}', 0.85, 0.15, 40, 150, 2, 20, 500, 5, 10, 2, 0.5);
+  insert into public.fantasy_players (season, player_id, slot, team) values
+    ${Object.entries(slots).map(([id, slot]) => `('${season4}', ${id}, '${slot}', 'NSH')`).join(", ")};
+  insert into public.player_prices (season, player_id, week, price) values
+    ${[...priceRows("2029-10-15", octPrices), ...priceRows("2029-10-22", { ...octPrices, 61: 130, 64: 50 })].join(", ")};
+`);
+const attempt = async (sql, params) => {
+  try {
+    return { rows: (await db.query(sql, params)).rows };
+  } catch (e) {
+    return { error: e.message };
+  }
+};
+const tuesday = "2029-10-16T12:00:00Z";
+const daveSix = [42, 52, 53, 62, 63, 64]; // 360 coins
+const createTeam = (owner, name, players, now = tuesday) =>
+  attempt(`select public.fantasy_create_team($1, $2, $3, $4::int[], $5) id`, [owner, season4, name, `{${players.join(",")}}`, now]);
+const swap = (owner, out, into, now) => attempt(`select public.fantasy_swap_player($1, $2, $3, $4, $5)`, [owner, season4, out, into, now]);
+const rename = (owner, name) => attempt(`select public.fantasy_rename_team($1, $2, $3) n`, [owner, season4, name]);
+const refused = (name, result, code) => check(name, result.error === code, result.error || "accepted");
+
+check("The current season is the latest with settings", (await db.query(`select public.fantasy_season() s`)).rows[0].s === season4);
+const anonNow = await as("anon", null, `select season, budget, weekly_swaps from public.fantasy_now`);
+check(
+  "Anon can read the season, budget and swaps per week",
+  JSON.stringify(anonNow.rows) === JSON.stringify([{ season: season4, budget: 500, weekly_swaps: 2 }]),
+  anonNow.error || JSON.stringify(anonNow.rows),
+);
+
+refused("A team over the budget is refused", await createTeam(erin, "Erin XI", [41, 51, 52, 61, 62, 63]), "over_budget");
+refused("…and one with two goalies", await createTeam(erin, "Erin XI", [41, 42, 52, 62, 63, 64]), "roster_mix");
+refused("…and one with five players", await createTeam(erin, "Erin XI", [42, 52, 53, 62, 63]), "roster_size");
+refused("…and one with a player twice", await createTeam(erin, "Erin XI", [42, 52, 52, 62, 63, 64]), "roster_size");
+refused("…and one with a player not in the pool", await createTeam(erin, "Erin XI", [42, 52, 53, 62, 63, 999]), "unknown_player");
+refused("…and one built before there are prices", await createTeam(erin, "Erin XI", daveSix, "2029-10-14T12:00:00Z"), "no_price");
+
+const built = await createTeam(dave, "  Dave's   Dragons ", daveSix);
+const daveTeam = (await db.query(`select id, name, coins from public.teams where owner = $1`, [dave])).rows[0];
+check(
+  "A team under the budget is built, with its name tidied",
+  !built.error && daveTeam?.name === "Dave's Dragons" && daveTeam.coins === 140,
+  built.error || JSON.stringify(daveTeam),
+);
+const davePicks = (await db.query(`select player_id, slot, bought_for from public.picks where team_id = $1 order by player_id`, [daveTeam.id])).rows;
+check(
+  "…with its six players bought at this week's prices",
+  same(davePicks.map((k) => [k.player_id, k.slot, k.bought_for]), [[42, "G", 60], [52, "D", 70], [53, "D", 50], [62, "F", 80], [63, "F", 60], [64, "F", 40]]),
+  JSON.stringify(davePicks),
+);
+refused("A second team for the same account is refused", await createTeam(dave, "Dave Again", daveSix), "team_exists");
+refused("A name another team has, in any case, is refused", await createTeam(erin, "DAVE'S DRAGONS", daveSix), "name_taken");
+refused("A name under 3 characters is refused", await createTeam(erin, "  AB ", daveSix), "name_length");
+refused("…and one over 30", await createTeam(erin, "x".repeat(31), daveSix), "name_length");
+for (const name of ["Fuckers United", "Sh1t Happens", "Kuk FC", "Fittans IF"]) {
+  refused(`A blocked word is refused: ${name}`, await createTeam(erin, name, daveSix), "name_blocked");
+}
+for (const name of ["Slutspelsgänget", "Analysgruppen", "Dickens IF", "Tre Kronor"]) {
+  const ok = await attempt(`select public.fantasy_clean_team_name($1, $2) n`, [season4, name]);
+  check(`An ordinary name is allowed: ${name}`, ok.rows?.[0].n === name, ok.error);
+}
+const erinBuilt = await createTeam(erin, "Erin XI", [42, 51, 53, 62, 63, 64]);
+check("Two teams can have the same players", !erinBuilt.error, erinBuilt.error);
+
+// Tuesday evening's game: 61 scores, 64 has an assist and 62 blocks two shots. 61 scores again on
+// Thursday. Dave swaps 64 out for 61 during Tuesday's game.
+await db.exec(`
+  insert into public.player_game_stats (season, game_id, game_start, player_id, team, goals, assists, blocked_shots) values
+    ('${season4}', 2029020001, '2029-10-16T23:00:00Z', 61, 'NSH', 1, 0, 0),
+    ('${season4}', 2029020001, '2029-10-16T23:00:00Z', 62, 'NSH', 0, 0, 2),
+    ('${season4}', 2029020001, '2029-10-16T23:00:00Z', 64, 'NSH', 0, 1, 0),
+    ('${season4}', 2029020002, '2029-10-18T23:00:00Z', 61, 'NSH', 1, 0, 0);
+`);
+const coins = async () => (await db.query(`select coins from public.teams where id = $1`, [daveTeam.id])).rows[0].coins;
+const duringGame = "2029-10-16T23:30:00Z";
+const swap1 = await swap(dave, 64, 61, duringGame);
+check("A swap sells at the current price and buys at the new player's", !swap1.error && (await coins()) === 40, swap1.error || `${await coins()} coins`);
+refused("A swap to another position is refused", await swap(dave, 52, 41, duringGame), "wrong_slot");
+refused("A player already on the team can't be bought again", await swap(dave, 62, 63, duringGame), "already_on_team");
+refused("A player not on the team can't be sold", await swap(dave, 64, 63, duringGame), "not_on_team");
+refused("A swap that would leave the team under 0 coins is refused", await swap(dave, 53, 51, duringGame), "over_budget");
+const swap2 = await swap(dave, 63, 64, "2029-10-17T12:00:00Z");
+check("A second swap in the week", !swap2.error && (await coins()) === 60, swap2.error || `${await coins()} coins`);
+refused("A third swap in the week is refused", await swap(dave, 62, 63, "2029-10-20T12:00:00Z"), "no_swaps_left");
+refused("…still on Monday at 07:30", await swap(dave, 62, 63, "2029-10-22T05:30:00Z"), "no_swaps_left");
+const swap3 = await swap(dave, 61, 63, "2029-10-22T07:30:00Z");
+const sold61 = (await db.query(`select sold_for from public.picks where team_id = $1 and player_id = 61`, [daveTeam.id])).rows[0];
+check(
+  "Swaps reset on Monday at 08:00, and sell at the new week's price",
+  !swap3.error && sold61?.sold_for === 130 && (await coins()) === 130,
+  swap3.error || JSON.stringify({ sold61, coins: await coins() }),
+);
+
+// Dave's points: 62's blocks (0.4) and 64's assist (1) in Tuesday's game, and 61's goal on
+// Thursday (2). 61's goal on Tuesday came before the swap, so it doesn't count.
+const davePoints = (await db.query(`select points::float p from public.team_points_season where team_id = $1`, [daveTeam.id])).rows[0]?.p;
+check("A player swapped in during a game doesn't score from it, and the one swapped out does", Math.abs(davePoints - 3.4) < 1e-9, String(davePoints));
+const pick61 = (await db.query(`select games::int, points::float from public.fantasy_pick_totals where team_id = $1 and player_id = 61`, [daveTeam.id])).rows[0];
+check("A pick's totals count only its own games", pick61?.games === 1 && pick61.points === 2, JSON.stringify(pick61));
+const season61 = (await db.query(`select games::int, points::float from public.fantasy_player_totals where season = $1 and player_id = 61`, [season4])).rows[0];
+check("A player's totals count his whole season", season61?.games === 2 && season61.points === 4, JSON.stringify(season61));
+
+refused("Renaming to another team's name is refused", await rename(dave, "erin xi"), "name_taken");
+const recased = await rename(dave, "DAVE'S DRAGONS");
+check("A team can change the case of its own name", recased.rows?.[0].n === "DAVE'S DRAGONS", recased.error);
+refused("Renaming without a team is refused", await rename(frank, "Frank FC"), "no_team");
+
+// What the browser can do
+const anonCreate = await as("anon", null, `select public.create_team('Anon FC', '{42,52,53,62,63,64}')`);
+check("Anon can't build a team", Boolean(anonCreate.error), anonCreate.error || "ran");
+for (const sql of [
+  `select public.fantasy_create_team('${frank}', '${season4}', 'Frank FC', '{42,52,53,62,63,64}', '${tuesday}')`,
+  `select public.fantasy_swap_player('${dave}', '${season4}', 62, 61, now())`,
+  `select public.fantasy_rename_team('${dave}', '${season4}', 'Taken Over')`,
+  `select public.fantasy_clean_team_name('${season4}', 'Frank FC')`,
+]) {
+  const result = await as("authenticated", frank, sql);
+  check(`Signed-in users can't run ${sql.match(/public\.(\w+)/)[1]}`, Boolean(result.error), result.error || "ran");
+}
+// Today has no 2029-30 prices, so these reach the rules and stop at the price
+const frankBuild = await as("authenticated", frank, `select public.create_team('Frank FC', '{42,52,53,62,63,64}')`);
+check("create_team checks the rules for the signed-in user, now", frankBuild.error === "no_price", frankBuild.error || "built");
+const daveSwap = await as("authenticated", dave, `select public.swap_player(62, 61)`);
+check("swap_player swaps on the signed-in user's own team, now", daveSwap.error === "no_price", daveSwap.error || "swapped");
+const daveRename = await as("authenticated", dave, `select public.rename_team('  Dave  Rides Again ') n`);
+check("rename_team renames the signed-in user's own team", daveRename.rows?.[0].n === "Dave Rides Again", daveRename.error);
+const anonPicks = await as("anon", null, `select count(*)::int n from public.fantasy_pick_totals where team_id = $1`, [daveTeam.id]);
+check("Anon can read a team's picks and their points", anonPicks.rows?.[0].n === 9, anonPicks.error || JSON.stringify(anonPicks.rows));
+const frankSwaps = await as("authenticated", frank, `select count(*)::int n from public.swaps where team_id = $1`, [daveTeam.id]);
+check("Other users can't see a team's swaps", frankSwaps.rows?.[0].n === 0, frankSwaps.error);
+const anonWords = await as("anon", null, `select * from public.team_name_blocklist`);
+check("Anon can't read the blocked words", Boolean(anonWords.error), anonWords.error || "returned rows");
+
 // ---------- deleting your own account (delete_my_account) ----------
 const carol = "44444444-4444-4444-4444-444444444444";
 await db.exec(`
