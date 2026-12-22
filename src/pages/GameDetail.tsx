@@ -240,7 +240,7 @@ const GameStats = ({ game, showDetails }: { game: Game; showDetails: boolean }) 
       {goalies.length > 0 && (
         <section aria-labelledby="game-goalies" className="space-y-3">
           <SubHeading id="game-goalies">{t('gamePage.goalies')}</SubHeading>
-          <GoalieTable goalies={goalies} showDetails={showDetails} season={season} teamOrder={teamOrder} />
+          <GoalieTable goalies={goalies} points={game.swedishPoints} showDetails={showDetails} season={season} teamOrder={teamOrder} />
         </section>
       )}
 
