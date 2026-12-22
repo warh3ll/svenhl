@@ -105,6 +105,17 @@ translations). Teams are for the latest season in `settings`.
 - **Renaming or hiding a team:** in the dashboard's Table Editor, open `teams` and change
   `name`, or set `hidden` to true to take the team off the leaderboard. Its owner still sees it.
 
+## Leaderboard
+
+The page `/fantasy/leaderboard` reads two views (`migrations/20261222170000_fantasy_leaderboard.sql`):
+
+- `fantasy_leaderboard`: both boards (`season` and `week`), with each team's points, rank and
+  rank at the update before the latest one. The sync saves every team's rank in `rank_snapshots`
+  after a run with new games; the weekly board only compares updates from the same week.
+- `fantasy_pick_games`: a team's points game by game, with the stats behind them.
+
+Hidden teams are left out of both.
+
 ## Keys
 
 - **Publishable key:** public, used by the site's build (`VITE_SUPABASE_PUBLISHABLE_KEY`).

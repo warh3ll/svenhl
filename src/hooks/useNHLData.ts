@@ -194,20 +194,33 @@ export function useGame(gameId: string) {
   });
 }
 
+// The season's full schedule, read once and shared by the hooks below; [] if the season has no schedule file
+const seasonScheduleQuery = (season: string | undefined) => ({
+  queryKey: ['season-schedule', season],
+  queryFn: async () => {
+    try {
+      return (await fetchData<{ games: ScheduleGame[] }>(`schedule-${season}.json`)).games;
+    } catch {
+      return [];
+    }
+  },
+  enabled: !!season,
+  staleTime: 1000 * 60 * 30,
+});
+
+// This season's games by game id
+export function useSeasonSchedule(season: string | undefined) {
+  return useQuery({
+    ...seasonScheduleQuery(season),
+    select: (games: ScheduleGame[]) => new Map(games.map((g) => [g.id, g])),
+  });
+}
+
 // This season's games between two teams (either one at home), oldest first; [] if the season has no schedule file
 export function useSeasonSeries(season: string | undefined, teamA: string, teamB: string) {
   return useQuery({
-    queryKey: ['season-schedule', season],
-    queryFn: async () => {
-      try {
-        return (await fetchData<{ games: ScheduleGame[] }>(`schedule-${season}.json`)).games;
-      } catch {
-        return [];
-      }
-    },
-    select: (games) => games.filter((g) => (g.away === teamA && g.home === teamB) || (g.away === teamB && g.home === teamA)),
-    enabled: !!season,
-    staleTime: 1000 * 60 * 30,
+    ...seasonScheduleQuery(season),
+    select: (games: ScheduleGame[]) => games.filter((g) => (g.away === teamA && g.home === teamB) || (g.away === teamB && g.home === teamA)),
   });
 }
 

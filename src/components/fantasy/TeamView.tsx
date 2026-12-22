@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { tidyName, useFantasyPoints } from '@/components/fantasy/format';
+import { Link } from 'react-router-dom';
+import { stubPlayer, tidyName, useFantasyPoints } from '@/components/fantasy/format';
 import PlayerLine from '@/components/fantasy/PlayerLine';
 import PlayerPicker from '@/components/fantasy/PlayerPicker';
 import { useFantasyError } from '@/components/fantasy/useFantasyError';
@@ -18,7 +19,7 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import MaterialIcon from '@/components/ui/material-icon';
-import { fantasyErrorCode, fantasyKeys, ROSTER, type FantasyNow, type MyTeam, type PoolPlayer, type TeamPick } from '@/hooks/useFantasy';
+import { fantasyErrorCode, fantasyKeys, ROSTER, useLeaderboard, type FantasyNow, type MyTeam, type PoolPlayer, type TeamPick } from '@/hooks/useFantasy';
 import { useI18n } from '@/i18n';
 import { supabase } from '@/lib/supabase';
 
@@ -38,8 +39,10 @@ const order = (slot: string) => ROSTER.indexOf(slot as never);
 
 /** The user's team: points, coins and swaps left, the six players, swaps and renaming */
 const TeamView = ({ now, team, pool }: TeamViewProps) => {
-  const { t } = useI18n();
+  const { t, path } = useI18n();
   const points = useFantasyPoints();
+  const board = useLeaderboard(now.season, 'season');
+  const standing = board.data?.rows.find((r) => r.teamId === team.id);
   const errorText = useFantasyError();
   const queryClient = useQueryClient();
   const [swapOut, setSwapOut] = useState<{ pick: TeamPick; player: PoolPlayer; sell: number } | null>(null);
@@ -55,19 +58,7 @@ const TeamView = ({ now, team, pool }: TeamViewProps) => {
   const picks = [...team.picks].sort((a, b) => order(a.slot) - order(b.slot));
 
   // A player who has left the pool keeps a line on the team, from what the pick knows
-  const playerFor = (pick: TeamPick): PoolPlayer =>
-    byId.get(pick.playerId) ?? {
-      id: pick.playerId,
-      slot: pick.slot,
-      team: '',
-      status: 'playing',
-      outSince: null,
-      price: null,
-      games: 0,
-      points: 0,
-      name: `#${pick.playerId}`,
-      position: pick.slot,
-    };
+  const playerFor = (pick: TeamPick): PoolPlayer => byId.get(pick.playerId) ?? stubPlayer(pick.playerId, pick.slot);
 
   const refresh = () => queryClient.invalidateQueries({ queryKey: fantasyKeys.all });
 
@@ -173,6 +164,12 @@ const TeamView = ({ now, team, pool }: TeamViewProps) => {
           ))}
         </dl>
         <p className="text-xs text-muted-foreground">{t('fantasy.team.resetNote')}</p>
+        <p className="text-sm">
+          {standing && <>{t('fantasy.team.standing', { rank: standing.rank, total: board.data!.rows.length })} · </>}
+          <Link to={path('/fantasy/leaderboard')} className="font-medium underline underline-offset-4">
+            {t('fantasy.board.link')}
+          </Link>
+        </p>
       </CardHeader>
 
       <CardContent className="space-y-4 px-4 sm:px-6">

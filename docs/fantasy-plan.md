@@ -385,6 +385,13 @@ These need an account owner and can't be done from code:
   `rank_snapshots` and the signed-in user's team highlighted. Opening a team shows its six players
   and their points game by game in a side panel, since Pages can't serve a URL per team. Swedish
   version and prerendering as for `/fantasy`.
+  - **Database:** the view `fantasy_leaderboard` gives both boards with each team's rank at the
+    update before the latest one. On the weekly board only this week's updates count, so every
+    team starts Monday without a change. `fantasy_pick_games` gives a team's games with the stats
+    behind the points. Both leave hidden teams out.
+  - **Page:** 50 teams at a time, with the user's own team always shown. The panel lists current and
+    earlier players, each with their games for the team: date, opponent, stats and points.
+  - **`/fantasy`:** a link to the leaderboard, and the team's season rank in the team view.
 - **Done when:** the totals on the page match `team_points_season` and `team_points_week` for a few
   test teams.
 
