@@ -110,6 +110,10 @@ jobs:
           '
 
       - run: npm run build
+        env:
+          # SVENHL Fantasy's sign-in. Both are public; the secret key is never part of the build.
+          VITE_SUPABASE_URL: ${{ vars.SUPABASE_URL }}
+          VITE_SUPABASE_PUBLISHABLE_KEY: ${{ vars.SUPABASE_PUBLISHABLE_KEY }}
 
       - name: Write route pages
         run: node scripts/prerender-routes.mjs
