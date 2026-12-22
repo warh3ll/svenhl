@@ -68,14 +68,15 @@ npx supabase config push --yes    # applies it
 
 - **Return addresses:** the site URL is `https://svenhl.com`, and the fantasy pages and the local
   dev server (`npm run dev`, port 8080) are allowed as places a sign-in link returns to.
-- **Mail server:** Resend, connected with its Supabase integration in the dashboard. It isn't
-  declared in `config.jsonc`, so a push leaves it alone. Until it's connected, Supabase's built-in
-  sender only emails members of the Supabase team, at most 2 emails an hour, with its default
-  text.
+- **Mail server:** Resend (`smtp.resend.com`, from `hej@svenhl.com`), set under Authentication →
+  Emails → SMTP Settings in the dashboard. It isn't declared in `config.jsonc`, so a push leaves
+  it alone, and neither is the email limit (30 an hour with Resend). Without it, Supabase's
+  built-in sender only emails members of the Supabase team, at most 2 emails an hour, with its
+  default text.
 - **Email texts:** `templates/magic_link.html` (existing accounts) and `templates/confirmation.html`
-  (first sign-in) hold both the link and the code. A free project can only change them once it
-  sends through its own mail server: after Resend is connected, uncomment `auth.email.template` in
-  `config.jsonc` and push.
+  (first sign-in) hold both the link and the code. They're set by `auth.email.template` in
+  `config.jsonc`, so change them there and push. A free project can only change them while it
+  sends through its own mail server.
 - **Deleting an account:** `public.delete_my_account()`, called by the signed-in user from the
   fantasy page. It deletes the user and, through the foreign keys, their teams.
 

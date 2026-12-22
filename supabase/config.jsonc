@@ -232,7 +232,8 @@
 
     "rate_limit": {
       // Number of emails that can be sent per hour. Requires auth.email.smtp to be enabled.
-      "email_sent": 2,
+      // Left out so a push keeps the hosted value: 30 since Resend was connected in the dashboard.
+      // "email_sent": 30,
       // Number of SMS messages that can be sent per hour. Requires auth.sms to be enabled.
       "sms_sent": 30,
       // Number of anonymous sign-ins that can be made per hour per IP address. Requires enable_anonymous_sign_ins = true.
@@ -287,18 +288,17 @@
       // },
 
       // SVENHL Fantasy's sign-in emails, with a link and a code. A free project can only change its
-      // email templates once it sends through its own mail server, so uncomment this after Resend
-      // is connected, then run `supabase config diff` and `supabase config push`.
-      // "template": {
-      //   "magic_link": {
-      //     "subject": "Sign in to SVENHL Fantasy / Logga in på SVENHL Fantasy",
-      //     "content_path": "./supabase/templates/magic_link.html"
-      //   },
-      //   "confirmation": {
-      //     "subject": "Welcome to SVENHL Fantasy / Välkommen till SVENHL Fantasy",
-      //     "content_path": "./supabase/templates/confirmation.html"
-      //   }
-      // },
+      // email templates once it sends through its own mail server (Resend, set in the dashboard).
+      "template": {
+        "magic_link": {
+          "subject": "Sign in to SVENHL Fantasy / Logga in på SVENHL Fantasy",
+          "content_path": "./supabase/templates/magic_link.html"
+        },
+        "confirmation": {
+          "subject": "Welcome to SVENHL Fantasy / Välkommen till SVENHL Fantasy",
+          "content_path": "./supabase/templates/confirmation.html"
+        }
+      },
 
       // Uncomment to customize notification email template
       // "notification": {
