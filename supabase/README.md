@@ -36,6 +36,26 @@ npx supabase db push --dry-run --remote        # shows what would be applied
 npx supabase db push --yes --remote            # applies it
 ```
 
+## Prices
+
+pg_cron runs `public.ensure_fantasy_prices()` at 7 minutes past every hour. It writes the current
+week's prices and, from Sunday 12:00 Swedish time, the next week's, once the sync has stored
+every game they count (`fantasy_sync_status`). A week starts on Monday at 08:00 Swedish time.
+To see the latest runs:
+
+```sh
+npx supabase db query --remote --read-only "select status, return_message, start_time from cron.job_run_details order by start_time desc limit 5"
+```
+
+Cap hits go into `player_cap_hits` once a season, from a SQL file kept outside the repo. They are
+private: never commit them, and never show them on the site.
+
+```sh
+npx supabase db query --remote --file <path to cap-hits.sql>
+```
+
+Prices already written don't change when cap hits are added later; only the next week's do.
+
 ## Keys
 
 - **Publishable key:** public, used by the site's build (`VITE_SUPABASE_PUBLISHABLE_KEY`).

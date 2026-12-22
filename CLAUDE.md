@@ -14,7 +14,7 @@ Changes that affect it:
 - **NHL API handling:** a field that is renamed, missing or newly filtered can silently change
   stats and points. Positions, team abbreviations, player and game ids, game types and season ids
   all feed the stats.
-- **Timing:** the sync's schedule, the Sunday 00:00 Swedish-time reset, and when a game counts as
+- **Timing:** the sync's schedule, the weekly reset on Monday at 08:00 Swedish time, and when a game counts as
   finished.
 - **The database:** never edit a migration that has been applied. Add a new one, and run
   `npm run db:test`. Changes to scoring or pricing settings recalculate every team's points or
