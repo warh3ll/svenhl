@@ -354,9 +354,18 @@ These need an account owner and can't be done from code:
   - `swap_player(out, in)`: one swap, checking the slot, the week's swap count, the coin balance
     and that the new player isn't already on the team
   - `rename_team(name)`
+  - each of the three passes the signed-in user and the moment to an inner function that only the
+    database can call, so the tests can try the rules at any moment. A refused change comes back
+    as a short code, such as `over_budget`, and the page shows its own text for it.
+  - the bad-word filter: a private list of English and Swedish words, `team_name_blocklist`,
+    matched at the start of any word in a name. Swedish words that are also ordinary words, such
+    as "slut" (as in slutspel), aren't on it.
+  - views for the page: `fantasy_now` (season, week, budget, swaps per week),
+    `fantasy_player_totals` (each player's games and points this season) and
+    `fantasy_pick_totals` (what each pick has earned for its team)
   - the page `/fantasy` (`src/pages/Fantasy.tsx`): the team with each player's price, points and
     games, the coin balance, the swaps left this week, and a player picker filtered by slot and
-    sorted by price or points
+    sorted by price or points, and a short "how it works" with the scoring table for everyone
   - the injury icon: a player who is `out` gets an injury icon, and a `scratched` player gets a
     small "scratched" label, in the team, the picker and the team panel. Hovering or tapping
     says he hasn't played since that date, so he earns no points until he's back and his price

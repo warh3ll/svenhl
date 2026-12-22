@@ -80,6 +80,31 @@ npx supabase config push --yes    # applies it
 - **Deleting an account:** `public.delete_my_account()`, called by the signed-in user from the
   fantasy page. It deletes the user and, through the foreign keys, their teams.
 
+## Teams
+
+Signed-in users change their own team only through three database functions, which check the
+rules (`migrations/20261222160000_fantasy_teams.sql`):
+
+- `create_team(team_name, players)`: the first build, six player ids within the budget
+- `swap_player(player_out, player_in)`: one swap at the current prices
+- `rename_team(team_name)`
+
+A refused change comes back as an error whose message is a short code, such as `over_budget`
+or `no_swaps_left`; the page shows its own text for each (`fantasy.errors.*` in the
+translations). Teams are for the latest season in `settings`.
+
+- **Team names:** 3–30 characters, unique within the season in any case, and no word from
+  `team_name_blocklist` (private). To block another word:
+
+  ```sh
+  npx supabase db query --remote "insert into public.team_name_blocklist (word) values ('example')"
+  ```
+
+  Add `, whole_word` with `true` for a word that also starts ordinary words, so only the word
+  on its own is blocked.
+- **Renaming or hiding a team:** in the dashboard's Table Editor, open `teams` and change
+  `name`, or set `hidden` to true to take the team off the leaderboard. Its owner still sees it.
+
 ## Keys
 
 - **Publishable key:** public, used by the site's build (`VITE_SUPABASE_PUBLISHABLE_KEY`).
