@@ -7,6 +7,8 @@
 //
 // Environment:
 //   YOUTUBE_API_KEY  optional; without it highlight search and the NHL Sverige carousel are skipped
+//   SUPABASE_URL, SUPABASE_SECRET_KEY
+//                    optional; without them fantasy stats aren't written (scripts/fantasy.mjs)
 //
 // Game state (cached highlight video IDs) is carried over from the existing public/data/games.json,
 // and the Impact records from impact-<season>.json, so the workflow downloads the live copies first.
@@ -14,6 +16,7 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
+import { fantasyLines, supabaseStore, syncFantasy } from "./fantasy.mjs";
 
 const DATA_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "public", "data");
 const youtubeApiKey = process.env.YOUTUBE_API_KEY;
@@ -628,7 +631,15 @@ async function fetchSwedishGameStats(game, swedishPlayers, swedishGoalies) {
   }
   const shots = { home: boxscore.homeTeam?.sog ?? null, away: boxscore.awayTeam?.sog ?? null };
 
-  return { points, goalies, impact, skaters, shots, dressed };
+  // Stat lines for the fantasy game, from the same two responses
+  const fantasy = {
+    gameType: boxscore.gameType,
+    season: String(boxscore.season),
+    gameStart: boxscore.startTimeUTC,
+    lines: fantasyLines(landing, boxscore, new Set([...swedishPlayers.keys(), ...swedishGoalies.keys()])),
+  };
+
+  return { points, goalies, impact, skaters, shots, dressed, fantasy };
 }
 
 // Team rosters from the NHL API, fetched once per run. They're the roster at sync time, which is
@@ -720,6 +731,8 @@ async function syncGames({ players, goalies }) {
   const sixHoursAgo = now.getTime() - 6 * 60 * 60 * 1000;
   let youtubeSearches = 0;
   let youtubeUnavailable = !youtubeApiKey;
+  // Fantasy stat lines of the regular season games read this run, for syncFantasy
+  const fantasyGames = new Map();
 
   let recentUploads = { videos: [], durations: new Map() };
   if (!youtubeUnavailable) {
@@ -749,6 +762,7 @@ async function syncGames({ players, goalies }) {
       try {
         const stats = await fetchSwedishGameStats(game, swedishPlayers, swedishGoalies);
         ({ points: swedishPoints, goalies: swedishGoaliePerformances, skaters: swedishSkaters, impact, shots } = stats);
+        if (stats.fantasy.gameType === REGULAR_SEASON) fantasyGames.set(id, stats.fantasy);
         // Worked out once: rosters change after the game (trades, call-ups), the lineup doesn't
         if (!swedishAbsent) swedishAbsent = await fetchSwedishAbsences(game, stats.dressed, swedes);
       } catch (e) {
@@ -840,6 +854,7 @@ async function syncGames({ players, goalies }) {
       row.home_sog = stats.shots.home;
       row.away_sog = stats.shots.away;
       row.swedish_absent ||= await fetchSwedishAbsences(game, stats.dressed, swedes);
+      if (stats.fantasy.gameType === REGULAR_SEASON) fantasyGames.set(row.id, stats.fantasy);
     } catch (e) {
       console.error(`Failed to backfill stats for game ${row.id}:`, e.message);
     }
@@ -851,6 +866,7 @@ async function syncGames({ players, goalies }) {
     .sort((a, b) => new Date(b.game_date) - new Date(a.game_date));
   await writeJson("games.json", games);
   console.log(`Saved ${games.length} games (${scheduledGames.length} from this week's schedule)`);
+  return fantasyGames;
 }
 
 // ---------- Impact records ----------
@@ -1009,6 +1025,32 @@ async function syncSeasonSchedule(season) {
   console.log(`Season schedule: ${sorted.length} games (${fullRefresh ? "all teams" : `${teams.length} teams`} refreshed)`);
 }
 
+// ---------- fantasy ----------
+
+// Writes this season's fantasy stat lines, player pool and rank snapshots (scripts/fantasy.mjs)
+async function syncFantasyStats(season, { players, goalies }, recentGames) {
+  // Why each Swede missed a recent game: the NHL's scratches, from the game page's lineup lists
+  const absences = new Map();
+  for (const game of await readJson("games.json", [])) {
+    for (const absent of game.swedish_absent || []) absences.set(`${game.id}:${absent.playerId}`, absent.reason);
+  }
+  await syncFantasy({
+    store: supabaseStore(process.env.SUPABASE_URL, process.env.SUPABASE_SECRET_KEY),
+    season,
+    players,
+    goalies,
+    recentGames,
+    schedule: await readJson(`schedule-${season}.json`, { games: [] }),
+    absences,
+    fetchGame: async (id) => {
+      const landing = await fetchJson(`https://api-web.nhle.com/v1/gamecenter/${id}/landing`);
+      const boxscore = await fetchJson(`https://api-web.nhle.com/v1/gamecenter/${id}/boxscore`);
+      await sleep(100); // stay under the NHL API rate limit
+      return { landing, boxscore };
+    },
+  });
+}
+
 // ---------- main ----------
 
 async function updateManifest(currentSeason) {
@@ -1084,11 +1126,22 @@ async function main() {
 
   console.log(`Syncing current season ${currentSeason}`);
   const stats = await syncSeasonStats(currentSeason, true);
-  await syncGames(stats);
+  const fantasyGames = await syncGames(stats);
   try {
     await syncSeasonSchedule(currentSeason);
   } catch (e) {
     console.error("Failed to sync the season schedule:", e.message);
+  }
+
+  // Fantasy stats go to Supabase; a failure there never stops the site's own data
+  if (process.env.SUPABASE_URL && process.env.SUPABASE_SECRET_KEY) {
+    try {
+      await syncFantasyStats(currentSeason, stats, fantasyGames);
+    } catch (e) {
+      console.error("Failed to sync fantasy stats:", e.message);
+    }
+  } else {
+    console.log("SUPABASE_URL or SUPABASE_SECRET_KEY not set, skipping fantasy stats");
   }
 
   // Games from games.json are free; older gaps are filled a few at a time to keep each sync short

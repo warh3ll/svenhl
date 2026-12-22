@@ -74,6 +74,9 @@ jobs:
         run: node scripts/sync.mjs
         env:
           YOUTUBE_API_KEY: ${{ secrets.YOUTUBE_API_KEY }}
+          # Fantasy stats; skipped while these aren't set
+          SUPABASE_URL: ${{ vars.SUPABASE_URL }}
+          SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
 
       # Games starting soon, live, or finished in the last 12 hours without a highlight video.
       # Also works out how long the follow-up job should wait before starting the next run:

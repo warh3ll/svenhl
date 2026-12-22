@@ -1,10 +1,12 @@
 # Supabase
 
-The database behind SVENHL Fantasy. The plan is in [docs/fantasy-plan.md](../docs/fantasy-plan.md).
-The rest of the site doesn't use it.
+The database behind SVENHL Fantasy, in the Supabase project `svenhl`
+(`zronmcnonwxrcxepftpl`). The plan is in [docs/fantasy-plan.md](../docs/fantasy-plan.md). The rest of
+the site doesn't use it.
 
-`migrations/` holds the schema as SQL files, applied in name order. Never edit a migration that
-has been applied: add a new file instead.
+- `migrations/` holds the schema as SQL files, applied in name order. Never edit a migration that
+  has been applied: add a new file instead.
+- `config.jsonc` holds the project's settings, such as sign-in redirect URLs and email.
 
 ## Test locally
 
@@ -12,18 +14,31 @@ has been applied: add a new file instead.
 npm run db:test
 ```
 
-This applies every migration to an in-memory Postgres and checks the access rules, views and
-constraints. It needs no Supabase project and no Docker.
+This applies every migration to an in-memory Postgres and checks the access rules, views,
+constraints and the sync's fantasy step (`scripts/fantasy.mjs`). It needs no Supabase project, no
+Docker and no internet.
 
-## Apply to the Supabase project
+## Change the hosted project
 
-With the Supabase CLI, run from the repo root:
+The Supabase CLI is a dev dependency. Once per computer, log in and link this folder to the
+project:
 
 ```sh
-npx supabase init                         # once; keeps the existing migrations
-npx supabase link --project-ref <ref>     # the ref is in the project's URL
-npx supabase db push                      # applies the migrations not yet applied
+npx supabase login
+npx supabase link --project-ref zronmcnonwxrcxepftpl
 ```
 
-You can also paste a migration into the SQL editor in the Supabase dashboard. The CLI is better,
-because it records which migrations have run.
+Then, for a new migration:
+
+```sh
+npx supabase migration new <name>              # creates the file to write
+npx supabase db push --dry-run --remote        # shows what would be applied
+npx supabase db push --yes --remote            # applies it
+```
+
+## Keys
+
+- **Publishable key:** public, used by the site's build (`VITE_SUPABASE_PUBLISHABLE_KEY`).
+- **Secret key:** only for the sync. It's the GitHub secret `SUPABASE_SECRET_KEY`, and for runs on
+  your own computer it goes in `.env.local`, which git ignores:
+  `node --env-file=.env.local scripts/sync.mjs`. Never commit it or ship it to the browser.
