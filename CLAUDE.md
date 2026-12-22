@@ -23,3 +23,14 @@ Changes that affect it:
   the fantasy pages.
 - **Secrets:** the Supabase secret key is only for the sync. Never ship it to the browser, and
   never publish the cap hits in `player_cap_hits`.
+
+## Merging pull requests
+
+Claude merges pull requests for Henrik, but only after he confirms each one:
+
+- When a pull request looks ready, say which one and why (what it changes on svenhl.com or in
+  Supabase, and whether anything must happen first), then ask "Shall I merge #N?" and wait.
+- Merge with a merge commit (`gh pr merge N --merge`), not a squash, so stacked pull requests
+  stay clean. Merge stacked pull requests in order, and point each one at `main` first.
+- A confirmation covers only the pull requests it names. Ask again for the next one.
+- After merging, check that the site update and the sync ran, and report what changed.
