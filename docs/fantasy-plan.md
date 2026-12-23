@@ -409,8 +409,9 @@ These need an account owner and can't be done from code:
     With five tabs the desktop header starts at 1024 px (the menu button below that), the account
     button is an icon until 1280 px, and the tagline under the logo is hidden from 1024 to 1280 px.
   - **Sitemap:** `/fantasy` (0.8) and `/fantasy/leaderboard` (0.7), in both languages.
-- **Test week first:** a test team runs for a full week before the launch is merged, so a Monday
-  reset with new prices and swaps has happened once (the first is Monday December 28, 2026).
+- **Launched December 23, 2026,** before the first Monday reset: with no other users yet, the
+  site owner tests the game live. The first reset, with new prices and swaps, is Monday December
+  28, 2026, and is checked with the site owner's team.
 - **Moderation:** the site owner hides or renames a team from Supabase's table editor; no admin
   page is needed (`supabase/README.md`, "Teams").
 - **Done when:** after the Monday reset the test team has 2 swaps again, the weekly board starts
