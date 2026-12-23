@@ -18,15 +18,15 @@ import { useSession } from '@/hooks/useSession';
 import { useI18n } from '@/i18n';
 import { supabase } from '@/lib/supabase';
 
-// The scoring table in the database (supabase/migrations/*_fantasy_schema.sql)
+// The scoring table in the database (supabase/migrations/*_fantasy_points_x20.sql)
 const SCORING: [string, number][] = [
-  ['goal', 2],
-  ['assist', 1],
-  ['blockedShot', 0.2],
-  ['penaltyMinute', -0.25],
-  ['win', 2],
-  ['shutout', 3],
-  ['save', 0.05],
+  ['goal', 40],
+  ['assist', 20],
+  ['blockedShot', 4],
+  ['penaltyMinute', -5],
+  ['win', 40],
+  ['shutout', 60],
+  ['save', 1],
 ];
 
 /** The rules in short, for everyone */
