@@ -401,7 +401,17 @@ These need an account owner and can't be done from code:
 
 ### Step 7: launch
 
-- the Fantasy link in the header, and both pages in the sitemap
-- a test team run for a full week first, so a Monday reset with new prices and swaps has happened
-  once
-- the site owner hides or renames a team from Supabase's table editor; no admin page is needed
+- **Build:**
+  - **Header:** a Fantasy tab (also marked on `/fantasy/leaderboard`) and an account button:
+    "Sign in", or "Your team" with an account icon when signed in, both going to `/fantasy`. The
+    header tells which from the session supabase-js keeps in localStorage, so the Supabase library
+    still loads only on the fantasy pages; they tell the header when the user signs in or out.
+    With five tabs the desktop header starts at 1024 px (the menu button below that), the account
+    button is an icon until 1280 px, and the tagline under the logo is hidden from 1024 to 1280 px.
+  - **Sitemap:** `/fantasy` (0.8) and `/fantasy/leaderboard` (0.7), in both languages.
+- **Test week first:** a test team runs for a full week before the launch is merged, so a Monday
+  reset with new prices and swaps has happened once (the first is Monday December 28, 2026).
+- **Moderation:** the site owner hides or renames a team from Supabase's table editor; no admin
+  page is needed (`supabase/README.md`, "Teams").
+- **Done when:** after the Monday reset the test team has 2 swaps again, the weekly board starts
+  from 0, the new week has prices, and svenhl.com shows the Fantasy tab.
