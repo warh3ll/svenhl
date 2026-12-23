@@ -62,11 +62,69 @@ export interface MyTeam {
   swapsUsed: number;
 }
 
+/** The leaderboard's two tabs */
+export type Board = 'season' | 'week';
+
+export interface LeaderboardRow {
+  teamId: string;
+  name: string;
+  points: number;
+  rank: number;
+  /** The rank at the update before the latest one; null if the team wasn't on the board then */
+  previousRank: number | null;
+}
+
+export interface Leaderboard {
+  rows: LeaderboardRow[];
+  /** When the sync last saved this board's ranks, after new games */
+  updatedAt: string | null;
+}
+
+/** One game a player scored from for a team */
+export interface TeamGame {
+  gameId: string;
+  gameStart: string;
+  /** The player's team in that game */
+  team: string;
+  /** False for a goalie who dressed as the backup */
+  played: boolean;
+  points: number;
+  goals: number;
+  assists: number;
+  blockedShots: number;
+  penaltyMinutes: number;
+  win: boolean;
+  shutout: boolean;
+  saves: number;
+}
+
+export interface TeamDetailPick {
+  pickId: number;
+  playerId: number;
+  slot: Slot;
+  addedAt: string;
+  /** When the player was swapped out; null while he's on the team */
+  removedAt: string | null;
+  games: number;
+  points: number;
+  /** Newest first */
+  gameLog: TeamGame[];
+}
+
+/** Any team on the leaderboard: every player it has had and their games for it */
+export interface TeamDetail {
+  id: string;
+  name: string;
+  picks: TeamDetailPick[];
+}
+
 export const fantasyKeys = {
   all: ['fantasy'] as const,
   now: ['fantasy', 'now'] as const,
   pool: (season: string) => ['fantasy', 'pool', season] as const,
   team: (userId: string, season: string) => ['fantasy', 'team', userId, season] as const,
+  board: (season: string, board: Board) => ['fantasy', 'board', season, board] as const,
+  teamGames: (teamId: string) => ['fantasy', 'teamGames', teamId] as const,
 };
 
 const client = () => {
@@ -187,6 +245,94 @@ export function useMyTeam(userId: string, now: FantasyNow | null | undefined) {
         swapsUsed: swaps.count ?? 0,
       };
     },
+  });
+}
+
+/** A leaderboard tab: every team that isn't hidden, best first */
+export function useLeaderboard(season: string | undefined, board: Board) {
+  return useQuery({
+    queryKey: fantasyKeys.board(season ?? '', board),
+    enabled: Boolean(supabase && season),
+    queryFn: async (): Promise<Leaderboard> => {
+      const data = rows(
+        await client()
+          .from('fantasy_leaderboard')
+          .select('team_id, name, points, rank, previous_rank, updated_at')
+          .eq('season', season!)
+          .eq('board', board)
+          .order('rank')
+          .order('name')
+          .range(0, 999),
+      );
+      return {
+        rows: data.map((r) => ({
+          teamId: r.team_id,
+          name: r.name,
+          points: Number(r.points),
+          rank: r.rank,
+          previousRank: r.previous_rank,
+        })),
+        updatedAt: data[0]?.updated_at ?? null,
+      };
+    },
+    staleTime: 1000 * 60 * 5,
+  });
+}
+
+/** A team's players and their points game by game, or null if the team is hidden or gone */
+export function useTeamDetail(teamId: string | null) {
+  return useQuery({
+    queryKey: fantasyKeys.teamGames(teamId ?? ''),
+    enabled: Boolean(supabase && teamId),
+    queryFn: async (): Promise<TeamDetail | null> => {
+      const db = client();
+      const [team, picks, games] = await Promise.all([
+        db.from('teams').select('id, name, hidden').eq('id', teamId!).maybeSingle(),
+        db.from('fantasy_pick_totals').select('pick_id, player_id, slot, added_at, removed_at, games, points').eq('team_id', teamId!),
+        db
+          .from('fantasy_pick_games')
+          .select('pick_id, game_id, game_start, team, played, points, goals, assists, blocked_shots, penalty_minutes, win, shutout, saves')
+          .eq('team_id', teamId!)
+          .order('game_start', { ascending: false }),
+      ]);
+      const row = rows(team);
+      if (!row || row.hidden) return null;
+      const log = new Map<number, TeamGame[]>();
+      for (const g of rows(games)) {
+        log.set(g.pick_id, [
+          ...(log.get(g.pick_id) ?? []),
+          {
+            gameId: String(g.game_id),
+            gameStart: g.game_start,
+            team: g.team,
+            played: g.played,
+            points: Number(g.points),
+            goals: g.goals,
+            assists: g.assists,
+            blockedShots: g.blocked_shots,
+            penaltyMinutes: g.penalty_minutes,
+            win: g.win,
+            shutout: g.shutout,
+            saves: g.saves,
+          },
+        ]);
+      }
+      return {
+        id: row.id,
+        name: row.name,
+        picks: rows(picks).map((k) => ({
+          pickId: k.pick_id,
+          playerId: k.player_id,
+          slot: k.slot as Slot,
+          addedAt: k.added_at,
+          removedAt: k.removed_at,
+          games: Number(k.games),
+          points: Number(k.points),
+          gameLog: log.get(k.pick_id) ?? [],
+        })),
+      };
+    },
+    staleTime: 1000 * 60 * 5,
   });
 }
 

@@ -546,6 +546,104 @@ check("Other users can't see a team's swaps", frankSwaps.rows?.[0].n === 0, fran
 const anonWords = await as("anon", null, `select * from public.team_name_blocklist`);
 check("Anon can't read the blocked words", Boolean(anonWords.error), anonWords.error || "returned rows");
 
+// ---------- the leaderboard (step 6) ----------
+// Dave's Dragons (renamed Dave Rides Again) has 3.4 points and Erin XI 1.4: 62's blocks and 64's assist.
+// Two updates an hour apart: Erin led at the first and Dave at the second.
+const erinTeam = (await db.query(`select id from public.teams where owner = $1`, [erin])).rows[0];
+await db.exec(`
+  insert into public.rank_snapshots (team_id, board, taken_at, rank, points) values
+    ('${erinTeam.id}', 'season', now() - interval '2 hours', 1, 1.4),
+    ('${daveTeam.id}', 'season', now() - interval '2 hours', 2, 0),
+    ('${daveTeam.id}', 'season', now() - interval '1 hour', 1, 3.4),
+    ('${erinTeam.id}', 'season', now() - interval '1 hour', 2, 1.4);
+`);
+const lb = await as(
+  "anon",
+  null,
+  `select board, name, points::float points, rank, previous_rank from public.fantasy_leaderboard where season = $1 order by board, rank`,
+  [season4],
+);
+const lbSeason = lb.rows?.filter((r) => r.board === "season");
+check(
+  "Season board: ranks and points, with each team's rank at the update before the latest",
+  same(lbSeason?.map((r) => [r.name, r.points, r.rank, r.previous_rank]), [["Dave Rides Again", 3.4, 1, 2], ["Erin XI", 1.4, 2, 1]]),
+  lb.error || JSON.stringify(lbSeason),
+);
+const pointsViews = await as(
+  "anon",
+  null,
+  `select 'season' board, team_id, points::float, rank::int from public.team_points_season where season = $1
+   union all select 'week', team_id, points::float, rank::int from public.team_points_week where season = $1 order by 1, 2`,
+  [season4],
+);
+const lbAll = await as(
+  "anon",
+  null,
+  `select board, team_id, points::float, rank from public.fantasy_leaderboard where season = $1 order by 1, 2`,
+  [season4],
+);
+check(
+  "Both boards' totals and ranks match team_points_season and team_points_week",
+  lbAll.rows?.length === 4 && same(lbAll.rows, pointsViews.rows),
+  lbAll.error || JSON.stringify(lbAll.rows),
+);
+const lbWeek = lb.rows?.filter((r) => r.board === "week");
+check("No change on the weekly board before two updates this week", lbWeek?.every((r) => r.previous_rank === null), JSON.stringify(lbWeek));
+// In 2026-27 only Bob United is left (Alice's account was deleted above), and it's hidden
+const lbOld = await as("authenticated", bob, `select name from public.fantasy_leaderboard where season = '20262027'`);
+check("Hidden teams are left out, even for their owner", lbOld.rows?.length === 0, lbOld.error || JSON.stringify(lbOld.rows));
+
+// The last two updates, at given moments
+await db.exec(`
+  insert into public.rank_snapshots (team_id, board, taken_at, rank, points) values
+    ('${daveTeam.id}', 'season', '2029-10-17T10:00:00Z', 1, 0),
+    ('${daveTeam.id}', 'season', '2029-10-19T10:00:00Z', 1, 2),
+    ('${daveTeam.id}', 'week', '2029-10-17T10:00:00Z', 1, 0),
+    ('${daveTeam.id}', 'week', '2029-10-21T10:00:00Z', 1, 2),
+    ('${daveTeam.id}', 'week', '2029-10-23T10:00:00Z', 1, 2);
+`);
+const updates = async (b, at) => {
+  const r = (await db.query(`select latest, previous from public.fantasy_board_updates($1, $2)`, [b, at])).rows[0];
+  return [r.latest?.toISOString() ?? null, r.previous?.toISOString() ?? null];
+};
+check(
+  "Season board: the latest update and the one before it",
+  same(await updates("season", "2029-10-20T00:00:00Z"), ["2029-10-19T10:00:00.000Z", "2029-10-17T10:00:00.000Z"]),
+);
+check(
+  "Weekly board: the week's latest update and the one before it",
+  same(await updates("week", "2029-10-21T12:00:00Z"), ["2029-10-21T10:00:00.000Z", "2029-10-17T10:00:00.000Z"]),
+);
+check(
+  "Weekly board: last week's updates don't count after Monday 08:00",
+  same(await updates("week", "2029-10-23T12:00:00Z"), ["2029-10-23T10:00:00.000Z", null]),
+);
+check("A board without updates", same(await updates("week", "2029-10-08T12:00:00Z"), [null, null]));
+
+const games61 = await as(
+  "anon",
+  null,
+  `select game_id::text, goals, points::float from public.fantasy_pick_games where team_id = $1 and player_id = 61 order by game_start`,
+  [daveTeam.id],
+);
+check(
+  "A team's games: only the games each pick scored from, with the stats behind them",
+  same(games61.rows, [{ game_id: "2029020002", goals: 1, points: 2 }]),
+  games61.error || JSON.stringify(games61.rows),
+);
+const daveGames = await as("anon", null, `select coalesce(sum(points), 0)::float p from public.fantasy_pick_games where team_id = $1`, [daveTeam.id]);
+check("…adding up to the team's season points", Math.abs(daveGames.rows?.[0].p - 3.4) < 1e-9, daveGames.error || JSON.stringify(daveGames.rows));
+await db.exec(`
+  insert into public.picks (team_id, player_id, slot, bought_for, added_at) values ('bbbbbbbb-0000-0000-0000-000000000002', 1, 'F', 140, '2026-12-01T00:00:00Z');
+`);
+const bobGames = await as("anon", null, `select count(*)::int n from public.fantasy_pick_games where team_id = 'bbbbbbbb-0000-0000-0000-000000000002'`);
+const bobOwnGames = await as("authenticated", bob, `select count(*)::int n from public.fantasy_pick_games where team_id = 'bbbbbbbb-0000-0000-0000-000000000002'`);
+check(
+  "Hidden teams' games are left out, except for their owner",
+  bobGames.rows?.[0].n === 0 && bobOwnGames.rows?.[0].n === 2,
+  bobGames.error || bobOwnGames.error || JSON.stringify([bobGames.rows, bobOwnGames.rows]),
+);
+
 // ---------- deleting your own account (delete_my_account) ----------
 const carol = "44444444-4444-4444-4444-444444444444";
 await db.exec(`

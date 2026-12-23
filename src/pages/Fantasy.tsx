@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Link } from 'react-router-dom';
 import type { Session } from '@supabase/supabase-js';
 import Header from '@/components/Header';
 import Footer from '@/components/Footer';
@@ -8,7 +9,9 @@ import { useFantasyPoints } from '@/components/fantasy/format';
 import SignInCard from '@/components/fantasy/SignInCard';
 import TeamBuilder from '@/components/fantasy/TeamBuilder';
 import TeamView from '@/components/fantasy/TeamView';
+import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import MaterialIcon from '@/components/ui/material-icon';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useFantasyNow, useFantasyPool, useMyTeam } from '@/hooks/useFantasy';
 import { useSession } from '@/hooks/useSession';
@@ -87,9 +90,9 @@ const Game = ({ session }: { session: Session }) => {
   return <TeamBuilder now={now.data} pool={pool.data} />;
 };
 
-// SVENHL Fantasy (docs/fantasy-plan.md): sign-in, the team and swaps. The leaderboard comes in step 6.
+// SVENHL Fantasy (docs/fantasy-plan.md): sign-in, the team and swaps. The leaderboard has its own page.
 const Fantasy = () => {
-  const { t } = useI18n();
+  const { t, path } = useI18n();
   const { session, loading } = useSession();
   const [deleted, setDeleted] = useState(false);
 
@@ -102,6 +105,14 @@ const Fantasy = () => {
         <div className="mb-8">
           <h1 className="mb-2 text-4xl font-bold tracking-tight text-foreground">{t('fantasy.heading')}</h1>
           <p className="text-lg text-muted-foreground">{t('fantasy.intro')}</p>
+          {supabase && (
+            <Button asChild variant="outline" size="sm" className="mt-4">
+              <Link to={path('/fantasy/leaderboard')}>
+                <MaterialIcon name="leaderboard" size="sm" />
+                {t('fantasy.board.heading')}
+              </Link>
+            </Button>
+          )}
         </div>
 
         {!supabase ? (
