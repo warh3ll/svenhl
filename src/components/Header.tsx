@@ -9,6 +9,7 @@ import svenhlLogo from "@/assets/svenhl-logo.svg";
 import { englishPath, localizePath, useI18n } from "@/i18n";
 import { useRecordUpdates } from "@/hooks/useRecordUpdates";
 import UpdateBadge from "@/components/UpdateBadge";
+import { useStoredSignIn } from "@/lib/fantasySignIn";
 
 // The first page a visitor lands on keeps the browser's normal focus. After that, every
 // in-app navigation moves focus to the new page's heading so screen readers announce it.
@@ -30,6 +31,8 @@ const Header = () => {
   const { lang, t, path } = useI18n();
   // A dot on the Records tab (and the mobile menu button) when a record list changed since the last visit there
   const { navHasUpdate, markNavSeen } = useRecordUpdates();
+  // The account button: "Your team" when signed in to SVENHL Fantasy, otherwise "Sign in"
+  const signedIn = useStoredSignIn();
   // The same page in the other language
   const otherLang = lang === "en" ? "sv" : "en";
   const otherLangPath = localizePath(englishPath(location.pathname), otherLang);
@@ -45,6 +48,8 @@ const Header = () => {
     label: string;
     updated?: boolean;
     onClick?: () => void;
+    // Also the current tab on the pages under it
+    section?: boolean;
   }[] = [{
     href: path("/"),
     label: t("nav.gameFeed")
@@ -59,7 +64,13 @@ const Header = () => {
   }, {
     href: path("/teams"),
     label: t("nav.teams")
+  }, {
+    href: path("/fantasy"),
+    label: t("nav.fantasy"),
+    section: true
   }];
+  const isCurrent = (item: (typeof navItems)[number]) => location.pathname === item.href || Boolean(item.section && location.pathname.startsWith(`${item.href}/`));
+  const accountLabel = signedIn ? t("nav.yourTeam") : t("nav.signIn");
   const NavLinks = ({
     mobile = false,
     onNavigate
@@ -68,11 +79,11 @@ const Header = () => {
     onNavigate?: () => void;
   }) => <>
       {/* Tabs share the plain button shape: the current page is goal blue, the others get the grey fill only on hover */}
-      {navItems.map(item => <Button key={item.href} size="sm" asChild className={cn("px-4", mobile && "w-full justify-start", location.pathname === item.href ? "bg-[hsl(var(--goal))] text-[hsl(var(--goal-foreground))] hover:bg-[hsl(var(--goal))]" : "bg-transparent text-muted-foreground hover:bg-button hover:text-foreground")}>
+      {navItems.map(item => <Button key={item.href} size="sm" asChild className={cn("px-4", mobile && "w-full justify-start", isCurrent(item) ? "bg-[hsl(var(--goal))] text-[hsl(var(--goal-foreground))] hover:bg-[hsl(var(--goal))]" : "bg-transparent text-muted-foreground hover:bg-button hover:text-foreground")}>
           <Link to={item.href} onClick={() => {
           item.onClick?.();
           onNavigate?.();
-        }} aria-current={location.pathname === item.href ? "page" : undefined}>
+        }} aria-current={location.pathname === item.href ? "page" : isCurrent(item) ? "true" : undefined}>
             {item.label}
             {item.updated && <UpdateBadge label={t("records.updates.nav")} className="-mr-1" />}
           </Link>
@@ -92,6 +103,13 @@ const Header = () => {
             {t("spoiler.hide")}
           </>}
       </Button>
+      {/* Icon only on narrower desktops, where the tabs need the room */}
+      <Button size="sm" asChild className={cn(mobile ? "w-full justify-start" : "px-2.5 xl:px-3")}>
+        <Link to={path("/fantasy")} aria-label={mobile ? undefined : accountLabel} title={mobile ? undefined : accountLabel}>
+          <MaterialIcon name={signedIn ? "account_circle" : "login"} size="sm" />
+          <span className={cn(!mobile && "hidden xl:inline")}>{accountLabel}</span>
+        </Link>
+      </Button>
       <Button size="sm" asChild className={cn(mobile && "w-full justify-start")}>
         <Link to={otherLangPath} lang={otherLang} hrefLang={otherLang} aria-label={t("language.switchLabel")}>
           <MaterialIcon name="language" size="sm" />
@@ -108,12 +126,12 @@ const Header = () => {
           <img src={svenhlLogo} alt="" width={40} height={40} className="h-10 w-10 aspect-square" />
           <div className="flex flex-col">
             <span className="text-lg font-bold text-foreground">SVENHL</span>
-            <span className="text-xs text-muted-foreground hidden sm:block md:hidden lg:block">{t("site.tagline")}</span>
+            <span className="text-xs text-muted-foreground hidden sm:block lg:hidden xl:block">{t("site.tagline")}</span>
           </div>
         </Link>
 
-        {/* Desktop Navigation */}
-        <div className="hidden md:flex items-center gap-4">
+        {/* Desktop Navigation: from 1024px, where the five tabs and the buttons fit */}
+        <div className="hidden lg:flex items-center gap-4">
           <nav className="flex items-center gap-1">
             <NavLinks />
           </nav>
@@ -122,7 +140,7 @@ const Header = () => {
 
         {/* Mobile Menu */}
         <Sheet open={mobileMenuOpen} onOpenChange={setMobileMenuOpen}>
-          <SheetTrigger asChild className="md:hidden">
+          <SheetTrigger asChild className="lg:hidden">
             <Button size="icon" className="relative">
               <MaterialIcon name="menu" size="md" />
               <span className="sr-only">{t("nav.openMenu")}</span>

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { Session } from '@supabase/supabase-js';
 import { supabase } from '@/lib/supabase';
+import { announceSignInChange } from '@/lib/fantasySignIn';
 
 /** The signed-in user's session, or null. loading is true until the stored session has been read. */
 export function useSession() {
@@ -16,9 +17,11 @@ export function useSession() {
       setLoading(false);
     });
     // Sign-in from a link or a code, sign-out, and session renewals
-    const { data } = supabase.auth.onAuthStateChange((_event, next) => {
+    const { data } = supabase.auth.onAuthStateChange((event, next) => {
       setSession(next);
       setLoading(false);
+      // The header's account button
+      if (event === 'SIGNED_IN' || event === 'SIGNED_OUT') announceSignInChange();
     });
     return () => {
       active = false;

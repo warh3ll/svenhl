@@ -69,9 +69,8 @@ const pages = [
   { route: "statistics", seo: "statistics", priority: "0.9" },
   { route: "records", seo: "records", priority: "0.8" },
   { route: "teams", seo: "teams", priority: "0.8" },
-  // Not linked or in the sitemap until SVENHL Fantasy launches (docs/fantasy-plan.md, step 7)
-  { route: "fantasy", seo: "fantasy", priority: null },
-  { route: "fantasy/leaderboard", seo: "fantasyLeaderboard", priority: null },
+  { route: "fantasy", seo: "fantasy", priority: "0.8" },
+  { route: "fantasy/leaderboard", seo: "fantasyLeaderboard", priority: "0.7" },
 ].map(({ route, seo, priority }) => ({
   route,
   priority,
