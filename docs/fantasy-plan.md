@@ -46,15 +46,19 @@ Everyone plays in one shared leaderboard, and many teams can hold the same playe
 
 | Event | Points |
 |---|---|
-| Goal | +2 |
-| Assist | +1 |
-| Blocked shot (any skater) | +0.2 |
-| Penalty minute | −0.25 |
-| Goalie win | +2 |
-| Shutout | +3 |
-| Save | +0.05 |
+| Goal | +40 |
+| Assist | +20 |
+| Blocked shot (any skater) | +4 |
+| Penalty minute | −5 |
+| Goalie win | +40 |
+| Shutout | +60 |
+| Save | +1 |
 
-A 2-minute minor penalty costs 0.5 points, a 5-minute major 1.25, and a 10-minute misconduct 2.5.
+A 2-minute minor penalty costs 10 points, a 5-minute major 25, and a 10-minute misconduct 50.
+
+Every value is a whole number, so points never have decimals. (They started at a twentieth of
+these, with a save worth 0.05; all of them were multiplied by 20 in December 2026, which changed
+no prices, since prices come from how players compare with each other.)
 
 Goals, assists and penalty minutes count for every player, goalies included, at the same values
 as for skaters. A goalie goal or assist is rare but does happen: in 2026–27 Jesper Wallstedt has

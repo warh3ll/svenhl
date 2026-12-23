@@ -1,10 +1,10 @@
 import type { PoolPlayer, Slot } from '@/hooks/useFantasy';
 import { useI18n } from '@/i18n';
 
-/** Fantasy points with up to two decimals: saves are worth 0.05 */
+/** Fantasy points: every scoring value is a whole number, so these are too */
 export const useFantasyPoints = () => {
   const { locale } = useI18n();
-  return (points: number) => points.toLocaleString(locale, { maximumFractionDigits: 2 });
+  return (points: number) => points.toLocaleString(locale, { maximumFractionDigits: 0 });
 };
 
 /** A stand-in for a player who has left the pool, from what a pick knows */

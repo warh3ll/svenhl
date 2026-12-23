@@ -95,8 +95,8 @@ await db.exec(`
 // ---------- points ----------
 const pts = (await db.query(`select game_id, player_id, points::float p from public.player_game_points order by 1, 2`)).rows;
 const p = (g, pl) => pts.find((r) => Number(r.game_id) === g && r.player_id === pl)?.p;
-check("Skater: goal 2 + assist 1 + 2 blocks 0.4 - 2 PIM 0.5 = 2.9", Math.abs(p(100, 1) - 2.9) < 1e-9, p(100, 1));
-check("Goalie: win 2 + shutout 3 + 30 saves 1.5 = 6.5", Math.abs(p(100, 3) - 6.5) < 1e-9, p(100, 3));
+check("Skater: goal 40 + assist 20 + 2 blocks 8 - 2 PIM 10 = 58", p(100, 1) === 58, p(100, 1));
+check("Goalie: win 40 + shutout 60 + 30 saves 30 = 130", p(100, 3) === 130, p(100, 3));
 check("Backup goalie scores 0", p(101, 3) === 0);
 
 const pickRows = (await db.query(`select player_id, game_id from public.pick_points order by 1, 2`)).rows;
@@ -126,8 +126,8 @@ check("The owner still sees his hidden team", bobTeams.rows?.length === 2);
 
 const board = await as("anon", null, `select name, points::float points, rank::int rank from public.team_points_season`);
 check(
-  "Season board: Alice 2.9 + 1 = 3.9, hidden team left out",
-  board.rows?.length === 1 && Math.abs(board.rows[0].points - 3.9) < 1e-9 && board.rows[0].rank === 1,
+  "Season board: Alice 58 + 20 = 78, hidden team left out",
+  board.rows?.length === 1 && Number(board.rows[0].points) === 78 && board.rows[0].rank === 1,
   JSON.stringify(board.rows || board.error),
 );
 const bobBoard = await as("authenticated", bob, `select name from public.team_points_season`);
@@ -303,10 +303,10 @@ check("Another run reads nothing again and doubles nothing", reads === 0 && line
 // 140 on a straight line (curve 1), 2 games before a player's stats count fully, form = his last
 // game, at most 10 coins a week.
 //   Week 1 (Monday Oct 16, 2028) counts games before Sunday Oct 15, 12:00 Swedish time:
-//     forward 21: 2 games, 4 points each; cap hit 1.0 (the lower)
-//     forward 22: 2 games, 1 point each; cap hit 5.0 (the higher)
+//     forward 21: 2 games, 80 points each; cap hit 1.0 (the lower)
+//     forward 22: 2 games, 20 points each; cap hit 5.0 (the higher)
 //     forward 23: no games, no cap hit
-//     goalie 31: 2 wins with 20 saves (3 points each); goalie 32: a 10-save loss and a backup game
+//     goalie 31: 2 wins with 20 saves (60 points each); goalie 32: a 10-save loss and a backup game
 //   Week 2 (Oct 23) adds games from then until Sunday Oct 22, 12:00:
 //     forward 21: 1 game, 0 points; forward 22: 2 goals on Sunday Oct 15 evening (after the
 //     week 1 cutoff); forward 23 and goalie 31: no games (frozen); goalie 32: a 30-save shutout;
@@ -506,14 +506,14 @@ check(
   swap3.error || JSON.stringify({ sold61, coins: await coins() }),
 );
 
-// Dave's points: 62's blocks (0.4) and 64's assist (1) in Tuesday's game, and 61's goal on
-// Thursday (2). 61's goal on Tuesday came before the swap, so it doesn't count.
+// Dave's points: 62's blocks (8) and 64's assist (20) in Tuesday's game, and 61's goal on
+// Thursday (40). 61's goal on Tuesday came before the swap, so it doesn't count.
 const davePoints = (await db.query(`select points::float p from public.team_points_season where team_id = $1`, [daveTeam.id])).rows[0]?.p;
-check("A player swapped in during a game doesn't score from it, and the one swapped out does", Math.abs(davePoints - 3.4) < 1e-9, String(davePoints));
+check("A player swapped in during a game doesn't score from it, and the one swapped out does", davePoints === 68, String(davePoints));
 const pick61 = (await db.query(`select games::int, points::float from public.fantasy_pick_totals where team_id = $1 and player_id = 61`, [daveTeam.id])).rows[0];
-check("A pick's totals count only its own games", pick61?.games === 1 && pick61.points === 2, JSON.stringify(pick61));
+check("A pick's totals count only its own games", pick61?.games === 1 && pick61.points === 40, JSON.stringify(pick61));
 const season61 = (await db.query(`select games::int, points::float from public.fantasy_player_totals where season = $1 and player_id = 61`, [season4])).rows[0];
-check("A player's totals count his whole season", season61?.games === 2 && season61.points === 4, JSON.stringify(season61));
+check("A player's totals count his whole season", season61?.games === 2 && season61.points === 80, JSON.stringify(season61));
 
 refused("Renaming to another team's name is refused", await rename(dave, "erin xi"), "name_taken");
 const recased = await rename(dave, "DAVE'S DRAGONS");
@@ -547,15 +547,15 @@ const anonWords = await as("anon", null, `select * from public.team_name_blockli
 check("Anon can't read the blocked words", Boolean(anonWords.error), anonWords.error || "returned rows");
 
 // ---------- the leaderboard (step 6) ----------
-// Dave's Dragons (renamed Dave Rides Again) has 3.4 points and Erin XI 1.4: 62's blocks and 64's assist.
+// Dave's Dragons (renamed Dave Rides Again) has 68 points and Erin XI 28: 62's blocks and 64's assist.
 // Two updates an hour apart: Erin led at the first and Dave at the second.
 const erinTeam = (await db.query(`select id from public.teams where owner = $1`, [erin])).rows[0];
 await db.exec(`
   insert into public.rank_snapshots (team_id, board, taken_at, rank, points) values
-    ('${erinTeam.id}', 'season', now() - interval '2 hours', 1, 1.4),
+    ('${erinTeam.id}', 'season', now() - interval '2 hours', 1, 28),
     ('${daveTeam.id}', 'season', now() - interval '2 hours', 2, 0),
-    ('${daveTeam.id}', 'season', now() - interval '1 hour', 1, 3.4),
-    ('${erinTeam.id}', 'season', now() - interval '1 hour', 2, 1.4);
+    ('${daveTeam.id}', 'season', now() - interval '1 hour', 1, 68),
+    ('${erinTeam.id}', 'season', now() - interval '1 hour', 2, 28);
 `);
 const lb = await as(
   "anon",
@@ -566,7 +566,7 @@ const lb = await as(
 const lbSeason = lb.rows?.filter((r) => r.board === "season");
 check(
   "Season board: ranks and points, with each team's rank at the update before the latest",
-  same(lbSeason?.map((r) => [r.name, r.points, r.rank, r.previous_rank]), [["Dave Rides Again", 3.4, 1, 2], ["Erin XI", 1.4, 2, 1]]),
+  same(lbSeason?.map((r) => [r.name, r.points, r.rank, r.previous_rank]), [["Dave Rides Again", 68, 1, 2], ["Erin XI", 28, 2, 1]]),
   lb.error || JSON.stringify(lbSeason),
 );
 const pointsViews = await as(
@@ -628,11 +628,11 @@ const games61 = await as(
 );
 check(
   "A team's games: only the games each pick scored from, with the stats behind them",
-  same(games61.rows, [{ game_id: "2029020002", goals: 1, points: 2 }]),
+  same(games61.rows, [{ game_id: "2029020002", goals: 1, points: 40 }]),
   games61.error || JSON.stringify(games61.rows),
 );
 const daveGames = await as("anon", null, `select coalesce(sum(points), 0)::float p from public.fantasy_pick_games where team_id = $1`, [daveTeam.id]);
-check("…adding up to the team's season points", Math.abs(daveGames.rows?.[0].p - 3.4) < 1e-9, daveGames.error || JSON.stringify(daveGames.rows));
+check("…adding up to the team's season points", daveGames.rows?.[0].p === 68, daveGames.error || JSON.stringify(daveGames.rows));
 await db.exec(`
   insert into public.picks (team_id, player_id, slot, bought_for, added_at) values ('bbbbbbbb-0000-0000-0000-000000000002', 1, 'F', 140, '2026-12-01T00:00:00Z');
 `);
